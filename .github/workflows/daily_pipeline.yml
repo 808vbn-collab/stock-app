@@ -1,0 +1,38 @@
+name: Daily Stock Scan & Backtest Pipeline
+
+on:
+  schedule:
+    # 월~금 한국시간(KST) 오후 4시 30분 자동 실행 (UTC 07:30)
+    - cron: '30 7 * * 1-5'
+  workflow_dispatch: # 수동 즉시 실행 버튼 활성화
+
+permissions:
+  contents: write # 분석 결과 파일을 저장소에 다시 저장할 권한
+
+jobs:
+  run-full-pipeline:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. 저장소 코드 체크아웃
+        uses: actions/checkout@v4
+
+      - name: 2. Python 3.10 환경 설정
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: 3. 필수 라이브러리 설치
+        run: |
+          pip install pandas numpy pykrx requests
+
+      - name: 4. 골든크로스·눌림목·돌파 스캔 및 백테스트 실행
+        run: |
+          python run_scanner.py
+
+      - name: 5. 분석 결과 JSON 저장소 반영
+        run: |
+          git config --local user.email "github-actions[bot]@https://github.com"
+          git config --local user.name "github-actions[bot]"
+          git add data/scan_result.json
+          git diff --quiet && git diff --staged --quiet || (git commit -m "chore: daily scan result update" && git push)
