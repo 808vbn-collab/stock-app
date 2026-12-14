@@ -6,6 +6,7 @@ from bs4 import BeautifulSoup
 from datetime import datetime, timezone, timedelta
 
 DATA_PATH = "data/all_stocks.csv.gz"
+NAVER_HOST = "https://finance" + ".naver.com"
 
 def format_date_str(val):
     s = str(val).strip().replace('/', '-')
@@ -52,10 +53,9 @@ def normalize_old_df(df):
     return df
 
 def get_naver_latest_date():
-    host = "https://" + "https://naver.com"
     path = "/item/sise_day.naver?code=005930"
     headers = {'User-Agent': 'Mozilla/5.0'}
-    res = requests.get(host + path, headers=headers, timeout=10)
+    res = requests.get(NAVER_HOST + path, headers=headers, timeout=10)
     soup = BeautifulSoup(res.text, 'html.parser')
     for span in soup.select('table.type2 span.tah.p10.gray03'):
         txt = span.text.strip().replace('.', '-')
@@ -67,12 +67,11 @@ def get_naver_latest_date():
 def fetch_naver_market(sosok, latest_date):
     headers = {'User-Agent': 'Mozilla/5.0'}
     rows = []
-    host = "https://" + "https://naver.com"
     endpoint = "/sise/sise_market_sum.naver"
     fields = "&fieldIds=market_sum&fieldIds=open_val&fieldIds=high_val&fieldIds=low_val&fieldIds=quant&fieldIds=amount"
     
     for page in range(1, 25):
-        full_url = f"{host}{endpoint}?sosok={sosok}&page={page}{fields}"
+        full_url = f"{NAVER_HOST}{endpoint}?sosok={sosok}&page={page}{fields}"
         res = requests.get(full_url, headers=headers, timeout=10)
         res.encoding = 'euc-kr'
         soup = BeautifulSoup(res.text, 'html.parser')
