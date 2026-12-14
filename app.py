@@ -76,7 +76,6 @@ except FileNotFoundError:
 with st.sidebar:
     st.success(f"👤 접속자: **{st.session_state['current_user']}**")
     
-    # 최신 데이터 즉시 새로고침 버튼
     if st.button("🔄 최신 데이터 즉시 새로고침", type="primary", use_container_width=True):
         st.cache_data.clear()
         st.rerun()
@@ -113,10 +112,20 @@ for idx, key in enumerate([k for k in strat_keys if k in strategies_data]):
         st.divider()
         l_col, r_col = st.columns([1.3, 1.1])
         
+        event = None
         with l_col:
             st.subheader(f"🎯 [{s_info['title']}] 추천 종목 (75점 이상)")
             if sigs:
-                st.dataframe(pd.DataFrame(sigs)[['종목코드', '종목명', '종가', '시가총액(억)', '점수']], use_container_width=True, hide_index=True)
+                st.caption("👇 표에서 원하는 종목 줄(행)을 클릭하면 오른쪽 상세 내용이 바뀝니다.")
+                df_sigs = pd.DataFrame(sigs)[['종목코드', '종목명', '종가', '시가총액(억)', '점수']]
+                event = st.dataframe(
+                    df_sigs,
+                    use_container_width=True,
+                    hide_index=True,
+                    on_select="rerun",
+                    selection_mode="single-row",
+                    key=f"tbl_{key}"
+                )
             else:
                 st.info("금일 조건을 충족한 발굴 종목이 없습니다.")
                 
@@ -124,8 +133,14 @@ for idx, key in enumerate([k for k in strat_keys if k in strategies_data]):
             st.subheader("🔍 상세 분석 & 차트 / 매매일지")
             if sigs:
                 labels = [f"{s['종목명']} ({s['종목코드']}) - {s['점수']}점" for s in sigs]
-                sel = st.selectbox("종목 선택:", labels, key=f"sel_{key}")
+                selected_idx = 0
+                if event and event.selection and event.selection.rows:
+                    selected_idx = event.selection.rows[0]
+                
+                sel = st.selectbox("종목 선택 (표 클릭 또는 목록 선택):", labels, index=selected_idx, key=f"sel_{key}_{selected_idx}")
                 target = sigs[labels.index(sel)]
+                
+                st.info(f"선택된 종목: **{target['종목명']} ({target['종목코드']})** | 현재가: **{target['종가']:,}원**")
                 
                 if st.button("📈 일봉 캔들 차트 팝업 열기", key=f"btn_{key}", type="primary", use_container_width=True):
                     show_candle_chart_modal(target, s_info['title'])
@@ -197,13 +212,3 @@ if not j_df.empty:
 
                 btn_col1, btn_col2 = st.columns(2)
                 if btn_col1.form_submit_button("💾 수정 내용 저장 (GitHub 반영)", type="primary", use_container_width=True):
-                    update_record(int(rec['id']), new_status, new_price, new_yield, new_memo)
-                    st.success(f"#{rec['id']} 기록이 수정되었습니다.")
-                    st.rerun()
-
-                if btn_col2.form_submit_button("🗑️ 이 기록 영구 삭제", use_container_width=True):
-                    delete_record(int(rec['id']))
-                    st.warning(f"#{rec['id']} 기록이 삭제되었습니다.")
-                    st.rerun()
-else:
-    st.info("등록된 매매일지가 없습니다.")
