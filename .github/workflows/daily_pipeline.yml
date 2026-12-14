@@ -2,7 +2,7 @@ name: Daily Stock Collection, Scan & Backtest Pipeline
 
 on:
   schedule:
-    # 월~금 한국시간(KST) 19:17 자동 실행 (UTC 10:17 - 서버 대기열 회피)
+    # 월~금 한국시간(KST) 19:17 자동 실행 (UTC 10:17)
     - cron: '17 10 * * 1-5'
   workflow_dispatch:
 
@@ -26,9 +26,8 @@ jobs:
         run: |
           pip install pandas numpy requests beautifulsoup4
 
-      - name: 4. [1단계] 빈 날짜(11/28~12/13) 데이터 보충 및 당일 주가 초고속 수집
+      - name: 4. [1단계] 당일 전종목 주가 데이터 초고속 수집
         run: |
-          python backfill_gap.py
           python collect_data.py
 
       - name: 5. [2단계] 실전 골든크로스·눌림목·돌파 스캔 및 백테스트 실행
