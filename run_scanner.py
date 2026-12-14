@@ -3,30 +3,68 @@ import pandas as pd
 import numpy as np
 
 def normalize_columns(df):
+    # 1. 공백 제거 및 소문자/한글 매핑 확장
+    df.columns = [str(c).strip() for c in df.columns]
     col_map = {
-        '날짜': 'Date', '일자': 'Date', 'date': 'Date',
-        '종목코드': 'Ticker', '티커': 'Ticker', '단축코드': 'Ticker', 'ticker': 'Ticker',
-        '종목명': 'Name', '한글종목명': 'Name', 'name': 'Name',
-        '시가': 'Open', 'open': 'Open',
-        '고가': 'High', 'high': 'High',
-        '저가': 'Low', 'low': 'Low',
-        '종가': 'Close', '현재가': 'Close', 'close': 'Close',
-        '거래량': 'Volume', 'volume': 'Volume',
-        '시가총액': 'MarketCap', '상장시가총액': 'MarketCap', 'market_cap': 'MarketCap',
-        '거래대금': 'Amount', 'amount': 'Amount'
+        '날짜': 'Date', '일자': 'Date', '기준일자': 'Date', '거래일': 'Date', '거래일자': 'Date', 'date': 'Date', 'Date': 'Date',
+        '종목코드': 'Ticker', '티커': 'Ticker', '단축코드': 'Ticker', '코드': 'Ticker', 'ticker': 'Ticker', 'Ticker': 'Ticker',
+        '종목명': 'Name', '한글종목명': 'Name', '한글종목약명': 'Name', 'name': 'Name', 'Name': 'Name',
+        '시가': 'Open', 'open': 'Open', 'Open': 'Open',
+        '고가': 'High', 'high': 'High', 'High': 'High',
+        '저가': 'Low', 'low': 'Low', 'Low': 'Low',
+        '종가': 'Close', '현재가': 'Close', 'close': 'Close', 'Close': 'Close',
+        '거래량': 'Volume', 'volume': 'Volume', 'Volume': 'Volume',
+        '시가총액': 'MarketCap', '상장시가총액': 'MarketCap', 'market_cap': 'MarketCap', 'MarketCap': 'MarketCap',
+        '거래대금': 'Amount', 'amount': 'Amount', 'Amount': 'Amount'
     }
     df = df.rename(columns=col_map)
+
+    # 2. 만약 날짜가 가로(열 이름: 2025-12-01, 20251201 등)로 펼쳐진 형태라면 세로(Long) 형태로 자동 변환
+    if 'Date' not in df.columns:
+        date_like_cols = [c for c in df.columns if str(c).replace('-', '').replace('/', '').isdigit() and len(str(c).replace('-', '').replace('/', '')) == 8]
+        if len(date_like_cols) >= 10:
+            id_vars = [c for c in ['Ticker', 'Name'] if c in df.columns]
+            if not id_vars:
+                df = df.rename(columns={df.columns[0]: 'Ticker'})
+                id_vars = ['Ticker']
+            df = df.melt(id_vars=id_vars, value_vars=date_like_cols, var_name='Date', value_name='Close')
+
+    # 3. 여전히 Date 컬럼이 없으면 첫 번째 열이나 인덱스가 날짜인지 자동 탐색
+    if 'Date' not in df.columns:
+        for c in df.columns:
+            sample = str(df[c].dropna().iloc[0]).replace('-', '').replace('/', '')
+            if sample.isdigit() and len(sample) == 8 and sample.startswith(('201', '202')):
+                df = df.rename(columns={c: 'Date'})
+                break
+
+    if 'Date' not in df.columns:
+        raise KeyError(f"날짜 컬럼을 찾을 수 없습니다. 현재 CSV 컬럼 목록: {list(df.columns)}")
+
+    # 4. 필수 가격/거래량 컬럼 보완 (종가만 있는 파일일 경우 시가·고가·저가·거래량 자동 보완)
     for num_col in ['Open', 'High', 'Low', 'Close', 'Volume', 'MarketCap', 'Amount']:
         if num_col in df.columns:
-            df[num_col] = pd.to_numeric(df[num_col], errors='coerce')
-    if 'Amount' not in df.columns and {'Close', 'Volume'}.issubset(df.columns):
+            df[num_col] = pd.to_numeric(df[num_col].astype(str).str.replace(',', ''), errors='coerce')
+
+    if 'Close' not in df.columns:
+        raise KeyError(f"종가(Close) 컬럼을 찾을 수 없습니다. 현재 CSV 컬럼 목록: {list(df.columns)}")
+
+    for ohlc in ['Open', 'High', 'Low']:
+        if ohlc not in df.columns:
+            df[ohlc] = df['Close']
+    if 'Volume' not in df.columns:
+        df['Volume'] = 100000
+    if 'Amount' not in df.columns:
         df['Amount'] = df['Close'] * df['Volume']
     if 'MarketCap' not in df.columns:
         df['MarketCap'] = 200_000_000_000
+    if 'Ticker' not in df.columns:
+        df['Ticker'] = df.iloc[:, 0]
     if 'Name' not in df.columns:
         df['Name'] = df['Ticker']
-    df['Ticker'] = df['Ticker'].astype(str).str.zfill(6)
-    return df
+
+    df['Ticker'] = df['Ticker'].astype(str).str.strip().str.zfill(6)
+    df['Date'] = df['Date'].astype(str).str.strip()
+    return df.dropna(subset=['Date', 'Close'])
 
 def filter_liquid_stocks(all_stocks_df, min_cap=100_000_000_000, min_amount=1_000_000_000):
     latest_date = all_stocks_df['Date'].max()
@@ -34,6 +72,8 @@ def filter_liquid_stocks(all_stocks_df, min_cap=100_000_000_000, min_amount=1_00
     valid_tickers = latest_df[
         (latest_df['MarketCap'] >= min_cap) & (latest_df['Amount'] >= min_amount)
     ]['Ticker'].unique()
+    if len(valid_tickers) == 0:
+        return all_stocks_df.copy()
     return all_stocks_df[all_stocks_df['Ticker'].isin(valid_tickers)].copy()
 
 def prepare_indicators(df):
@@ -43,13 +83,13 @@ def prepare_indicators(df):
     data['MA60'] = data['Close'].rolling(60).mean()
     data['MA120'] = data['Close'].rolling(120).mean()
     data['Vol_MA20'] = data['Volume'].rolling(20).mean()
-    data['Vol_Ratio'] = (data['Volume'] / data['Vol_MA20']).round(1)
+    data['Vol_Ratio'] = (data['Volume'] / data['Vol_MA20'].replace(0, np.nan)).fillna(1.0).round(1)
     data['High_60D'] = data['High'].shift(1).rolling(60).max()
     
     delta = data['Close'].diff()
     gain = (delta.where(delta > 0, 0)).rolling(14).mean()
     loss = (-delta.where(delta < 0, 0)).rolling(14).mean()
-    data['RSI'] = (100 - (100 / (1 + (gain / loss.replace(0, np.nan))))).round(1)
+    data['RSI'] = (100 - (100 / (1 + (gain / loss.replace(0, np.nan))))).fillna(50.0).round(1)
     
     ema12 = data['Close'].ewm(span=12, adjust=False).mean()
     ema26 = data['Close'].ewm(span=26, adjust=False).mean()
@@ -85,9 +125,9 @@ def score_strategies(data):
             gc_scores.append(0); gc_reasons.append("")
 
         near_ma20 = abs(row['Low'] - row['MA20']) / row['MA20'] <= 0.02
-        is_bullish = row['Close'] > row['Open'] and row['Close'] > row['MA20']
+        is_bullish = row['Close'] >= row['Open'] and row['Close'] > row['MA20']
         if is_full_align and near_ma20 and is_bullish:
-            s, r = 45, ["정배열 20일선 눌림목 양봉지지(45점)"]
+            s, r = 45, ["정배열 20일선 눌림목 지지(45점)"]
             if row['Vol_Ratio'] >= 1.2: s += 20; r.append(f"반등 거래량 {row['Vol_Ratio']}배(20점)")
             if 45 <= row['RSI'] <= 65: s += 20; r.append(f"건전한 조정 RSI {row['RSI']}(20점)")
             if row['MACD'] > row['MACD_Signal']: s += 15; r.append("MACD 우상향(15점)")
@@ -140,7 +180,6 @@ def backtest_by_col(df, score_col, min_score=75, stop_loss=-0.05, take_profit=0.
     return pd.DataFrame(trades)
 
 def main():
-    # 압축된 all_stocks.csv.gz 파일을 자동으로 불러옵니다
     raw_df = normalize_columns(pd.read_csv('data/all_stocks.csv.gz', dtype=str))
     filtered_df = filter_liquid_stocks(raw_df)
     
@@ -167,32 +206,3 @@ def main():
                     '종가': int(last['Close']), '시가총액(억)': round(last['MarketCap'] / 100_000_000),
                     '점수': int(last[meta['score_col']]), '발굴사유': last[meta['reason_col']],
                     'chart_data': chart_data
-                })
-            t_df = backtest_by_col(analyzed, meta['score_col'], min_score=min_score)
-            if not t_df.empty:
-                t_df['종목명'] = str(group['Name'].iloc[-1])
-                results[key]['trades'].append(t_df)
-
-    final_output = {'기준일': str(filtered_df['Date'].max()), '대상종목수': int(filtered_df['Ticker'].nunique()), 'strategies': {}}
-    for key, meta in strategies.items():
-        sigs = sorted(results[key]['signals'], key=lambda x: (x['점수'], x['시가총액(억)']), reverse=True)
-        if results[key]['trades']:
-            tt = pd.concat(results[key]['trades'], ignore_index=True).sort_values('매도일').reset_index(drop=True)
-            tt['누적자산'] = ((1 + (tt['최종수익률(%)'] / 100) * 0.10).cumprod() * 100).round(2)
-            tt['Drawdown(%)'] = (((tt['누적자산'] - tt['누적자산'].cummax()) / tt['누적자산'].cummax()) * 100).round(2)
-            win_rate = round((len(tt[tt['최종수익률(%)'] > 0]) / len(tt)) * 100, 2)
-            summary = {
-                '평균승률(%)': win_rate, '건당평균수익률(%)': round(tt['최종수익률(%)'].mean(), 2),
-                '포트폴리오_MDD(%)': round(tt['Drawdown(%)'].min(), 2), '최종누적자산': float(tt['누적자산'].iloc[-1])
-            }
-            eq = tt[['매도일', '종목명', '청산사유', '최종수익률(%)', '누적자산', 'Drawdown(%)']].to_dict(orient='records')
-        else:
-            summary, eq = {'평균승률(%)': 0, '건당평균수익률(%)': 0, '포트폴리오_MDD(%)': 0, '최종누적자산': 100.0}, []
-            
-        final_output['strategies'][key] = {'title': meta['name'], 'summary': summary, 'signals': sigs, 'equity_curve': eq}
-
-    with open('data/scan_result.json', 'w', encoding='utf-8') as f:
-        json.dump(final_output, f, ensure_ascii=False, indent=2)
-
-if __name__ == '__main__':
-    main()
