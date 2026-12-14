@@ -1,4 +1,5 @@
 import json
+from urllib.parse import urlunparse
 import streamlit as st
 import pandas as pd
 import plotly.graph_objects as go
@@ -8,37 +9,31 @@ import db_manager as db
 st.set_page_config(page_title="808 종목발굴", layout="wide")
 
 def check_password():
-    if st.session_state.get("authenticated", False):
-        return True
+    if st.session_state.get("authenticated", False): return True
     st.title("🔒 808 종목발굴 전용 로그인")
-    st.caption("허가된 팀원(3인)만 접근할 수 있습니다. 팀 공용 비밀번호를 입력해 주세요.")
+    st.caption("허가된 팀원(대형 · 양애 · 황산)만 접근할 수 있습니다.")
     with st.form("login_form"):
-        user_name = st.selectbox("접속자 선택", ("대형", "팀원A", "팀원B"))
+        user_name = st.selectbox("접속자 선택", ("대형", "양애", "황산"))
         pwd = st.text_input("팀 접속 비밀번호", type="password")
         if st.form_submit_button("접속하기", type="primary"):
             if pwd == st.secrets.get("TEAM_PASSWORD", "1234"):
                 st.session_state["authenticated"] = True
                 st.session_state["current_user"] = user_name
                 st.rerun()
-            else:
-                st.error("비밀번호가 일치하지 않습니다.")
+            else: st.error("비밀번호가 일치하지 않습니다.")
     return False
 
-if not check_password():
-    st.stop()
+if not check_password(): st.stop()
 
 @st.cache_data(ttl=600)
 def load_scan_result():
-    with open('data/scan_result.json', 'r', encoding='utf-8') as f:
-        return json.load(f)
+    with open('data/scan_result.json', 'r', encoding='utf-8') as f: return json.load(f)
 
 @st.dialog("📊 일봉 캔들 차트 및 매수 타점", width="large")
 def show_candle_chart_modal(stock_info, strategy_title):
     st.subheader(f"[{strategy_title}] {stock_info['종목명']} ({stock_info['종목코드']}) | {stock_info['종가']:,}원")
     cdf = pd.DataFrame(stock_info.get('chart_data', list()))
-    if cdf.empty:
-        st.warning("차트 데이터가 없습니다.")
-        return
+    if cdf.empty: st.warning("차트 데이터가 없습니다."); return
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.05, row_heights=(0.75, 0.25))
     fig.add_trace(go.Candlestick(x=cdf['Date'], open=cdf['Open'], high=cdf['High'], low=cdf['Low'], close=cdf['Close'], increasing_line_color='#EF553B', decreasing_line_color='#3B82F6', name='일봉'), row=1, col=1)
     for col, label, color in (('MA5', '5일선', '#10B981'), ('MA20', '20일선', '#F59E0B'), ('MA60', '60일선', '#8B5CF6'), ('MA120', '120일선', '#6B7280')):
@@ -50,31 +45,22 @@ def show_candle_chart_modal(stock_info, strategy_title):
     fig.update_layout(height=520, xaxis_rangeslider_visible=False, margin=dict(l=10, r=10, t=20, b=10))
     st.plotly_chart(fig, use_container_width=True)
 
-try:
-    data = load_scan_result()
-except FileNotFoundError:
-    st.warning("분석 결과 파일(data/scan_result.json)이 없습니다.")
-    st.stop()
+try: data = load_scan_result()
+except FileNotFoundError: st.warning("분석 결과 파일이 없습니다."); st.stop()
 
 with st.sidebar:
     st.header("🚀 808 종목발굴")
     st.success(f"👤 접속자: **{st.session_state['current_user']}**")
-    if st.button("🔄 데이터 새로고침", type="primary", use_container_width=True):
-        st.cache_data.clear()
-        st.rerun()
-    if st.button("로그아웃", use_container_width=True):
-        st.session_state["authenticated"] = False
-        st.rerun()
+    if st.button("🔄 데이터 새로고침", type="primary", use_container_width=True): st.cache_data.clear(); st.rerun()
+    if st.button("로그아웃", use_container_width=True): st.session_state["authenticated"] = False; st.rerun()
     st.divider()
     st.caption(f"📅 데이터 기준일: **{data.get('기준일', '-')}**")
     st.caption(f"📊 유동성 필터 통과: **{data.get('대상종목수', 0):,}종목**")
-    st.caption("⏰ 매일 19:30(KST) 자동 갱신")
+    st.caption("⏰ 매일 19:17(KST) 자동 갱신")
 
 st.title("📈 808 종목발굴")
-
 strategies_data = data.get('strategies', dict())
-strat_keys = ('golden_cross', 'pullback', 'breakout')
-valid_keys = [k for k in strat_keys if k in strategies_data]
+valid_keys = [k for k in ('golden_cross', 'pullback', 'breakout') if k in strategies_data]
 strat_tabs = st.tabs([f"🔥 {strategies_data[k]['title']} ({len(strategies_data[k]['signals'])}종목)" for k in valid_keys])
 
 for idx, key in enumerate(valid_keys):
@@ -90,8 +76,7 @@ for idx, key in enumerate(valid_keys):
         st.divider()
         l_col, r_col = st.columns((1.3, 1.1))
         sel_state = f"selected_row_{key}"
-        if sel_state not in st.session_state or st.session_state[sel_state] >= len(sigs):
-            st.session_state[sel_state] = 0
+        if sel_state not in st.session_state or st.session_state[sel_state] >= len(sigs): st.session_state[sel_state] = 0
 
         with l_col:
             st.subheader("🎯 추천종목 (85점 이상)")
@@ -101,10 +86,8 @@ for idx, key in enumerate(valid_keys):
                     is_sel = (i == st.session_state[sel_state])
                     row_label = f"{'▶ ' if is_sel else ''}{item['종목명']} ({item['종목코드']}) | {item['종가']:,}원 | 시총 {item['시가총액(억)']:,}억 | {item['점수']}점"
                     if st.button(row_label, key=f"row_btn_{key}_{i}", type="primary" if is_sel else "secondary", use_container_width=True):
-                        st.session_state[sel_state] = i
-                        st.rerun()
-            else:
-                st.info("금일 85점 이상 조건을 충족한 발굴 종목이 없습니다.")
+                        st.session_state[sel_state] = i; st.rerun()
+            else: st.info("금일 85점 이상 조건을 충족한 발굴 종목이 없습니다.")
 
         with r_col:
             st.subheader("🔍 분석 & 차트 / 매매일지")
@@ -112,15 +95,17 @@ for idx, key in enumerate(valid_keys):
                 cur_i = st.session_state[sel_state]
                 target = sigs[cur_i]
                 st.info(f"**{target['종목명']} ({target['종목코드']})** | 현재가: **{target['종가']:,}원** | 점수: **{target['점수']}점**")
-                if st.button("📈 일봉 캔들 차트 팝업 열기", key=f"btn_{key}_{cur_i}", type="primary", use_container_width=True):
-                    show_candle_chart_modal(target, s_info['title'])
+                b_col1, b_col2 = st.columns(2)
+                with b_col1:
+                    if st.button("📈 일봉 캔들 차트 팝업", key=f"btn_{key}_{cur_i}", type="primary", use_container_width=True): show_candle_chart_modal(target, s_info['title'])
+                with b_col2:
+                    n_host = "finance." + "naver.com"
+                    n_url = urlunparse(('https', n_host, '/item/fchart.naver', '', f"code={target['종목코드']}", ''))
+                    st.link_button("📊 네이버 실시간 차트", n_url, use_container_width=True)
                 sep = " || " if " || " in target['발굴사유'] else " + "
                 for r in target['발굴사유'].split(sep):
-                    if " : " in r:
-                        head, detail = r.split(" : ", 1)
-                        st.markdown(f"- **{head}** : {detail}")
-                    else:
-                        st.markdown(f"- **{r}**")
+                    if " : " in r: head, detail = r.split(" : ", 1); st.markdown(f"- **{head}** : {detail}")
+                    else: st.markdown(f"- **{r}**")
                 with st.form(f"form_{key}_{cur_i}", clear_on_submit=True):
                     fc1, fc2, fc3 = st.columns(3)
                     status = fc1.selectbox("상태", ("매수진입", "관심보류", "매수거절", "익절청산", "손절청산"))
@@ -129,8 +114,7 @@ for idx, key in enumerate(valid_keys):
                     memo = st.text_input("투자 메모", placeholder=f"[{target['종목명']}] 진입 근거 및 메모")
                     if st.form_submit_button("GitHub DB 영구 저장"):
                         db.save_record(st.session_state['current_user'], target['종목코드'], target['종목명'], f"[{s_info['title']}] {status}", price, yld, memo)
-                        st.success("저장 및 GitHub 영구 백업 완료!")
-                        st.rerun()
+                        st.success("저장 완료!"); st.rerun()
 
         if eq:
             with st.expander(f"📊 [{s_info['title']}] 백테스트 누적 수익 곡선 및 낙폭(MDD) 차트 펼쳐보기"):
@@ -151,12 +135,9 @@ if not j_df.empty:
     filter_author = f2.selectbox("👤 작성자 필터", ["전체"] + sorted(j_df['author'].dropna().unique().tolist()))
     filter_status = f3.selectbox("📌 상태 필터", ["전체"] + sorted(j_df['status'].dropna().unique().tolist()))
     filtered_j = j_df.copy()
-    if search_stock:
-        filtered_j = filtered_j[filtered_j['name'].str.contains(search_stock, case=False, na=False) | filtered_j['ticker'].str.contains(search_stock, case=False, na=False)]
-    if filter_author != "전체":
-        filtered_j = filtered_j[filtered_j['author'] == filter_author]
-    if filter_status != "전체":
-        filtered_j = filtered_j[filtered_j['status'] == filter_status]
+    if search_stock: filtered_j = filtered_j[filtered_j['name'].str.contains(search_stock, case=False, na=False) | filtered_j['ticker'].str.contains(search_stock, case=False, na=False)]
+    if filter_author != "전체": filtered_j = filtered_j[filtered_j['author'] == filter_author]
+    if filter_status != "전체": filtered_j = filtered_j[filtered_j['status'] == filter_status]
     st.dataframe(filtered_j[['id', 'created_at', 'author', 'name', 'ticker', 'status', 'entry_price', 'yield_pct', 'memo']], use_container_width=True, hide_index=True)
 
     with st.expander("✏️ 등록된 매매일지 수정 또는 삭제하기"):
@@ -171,13 +152,9 @@ if not j_df.empty:
                 n_yld = ec3.number_input("수익률(%) 수정", value=float(rec['yield_pct']), step=0.5)
                 n_memo = st.text_input("메모 수정", value=str(rec['memo']) if pd.notna(rec['memo']) else "")
                 b1, b2 = st.columns(2)
-                if b1.form_submit_button("💾 수정 내용 저장", type="primary", use_container_width=True):
-                    db.update_record(int(rec['id']), n_stat, n_price, n_yld, n_memo)
-                    st.success("수정 완료")
-                    st.rerun()
-                if b2.form_submit_button("🗑️ 이 기록 삭제", use_container_width=True):
-                    db.delete_record(int(rec['id']))
-                    st.warning("삭제 완료")
-                    st.rerun()
+                if b1.form_submit_button("💾 수정 저장", type="primary", use_container_width=True):
+                    db.update_record(int(rec['id']), n_stat, n_price, n_yld, n_memo); st.success("수정됨"); st.rerun()
+                if b2.form_submit_button("🗑️ 기록 삭제", use_container_width=True):
+                    db.delete_record(int(rec['id'])); st.warning("삭제됨"); st.rerun()
 else:
     st.info("등록된 매매일지가 없습니다.")
