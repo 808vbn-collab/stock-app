@@ -140,7 +140,8 @@ def backtest_by_col(df, score_col, min_score=75, stop_loss=-0.05, take_profit=0.
     return pd.DataFrame(trades)
 
 def main():
-    raw_df = normalize_columns(pd.read_csv('data/all_stocks.csv', dtype=str))
+    # 압축된 all_stocks.csv.gz 파일을 자동으로 불러옵니다
+    raw_df = normalize_columns(pd.read_csv('data/all_stocks.csv.gz', dtype=str))
     filtered_df = filter_liquid_stocks(raw_df)
     
     strategies = {
