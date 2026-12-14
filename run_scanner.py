@@ -187,15 +187,15 @@ def main():
 
         for key, meta in strategies.items():
             if last[meta['s_col']] >= min_score:
-                item = dict(
-                    종목코드=ticker,
-                    종목명=st_name,
-                    종가=int(last['Close']),
-                    점수=int(last[meta['s_col']]),
-                    발굴사유=last[meta['r_col']],
-                    chart_data=c_data
-                )
-                item['시가총액(억)'] = round(last['MarketCap'] / 100_000_000)
+                item = {
+                    '종목코드': ticker,
+                    '종목명': st_name,
+                    '종가': int(last['Close']),
+                    '시가총액(억)': round(last['MarketCap'] / 100_000_000),
+                    '점수': int(last[meta['s_col']]),
+                    '발굴사유': last[meta['r_col']],
+                    'chart_data': c_data
+                }
                 results[key]['signals'].append(item)
 
             t_df = backtest_by_col(analyzed, meta['s_col'], min_score=min_score)
