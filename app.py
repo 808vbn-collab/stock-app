@@ -15,7 +15,7 @@ def check_password():
     st.caption("허가된 팀원(3인)만 접근할 수 있습니다. 팀 공용 비밀번호를 입력해 주세요.")
     
     with st.form("login_form"):
-        user_name = st.selectbox("접속자 선택", ["대형", "팀원A", "팀원B"])
+        user_name = st.selectbox("접속자 선택", ["대형", "양애", "황산"])
         pwd = st.text_input("팀 접속 비밀번호", type="password")
         submitted = st.form_submit_button("접속하기", type="primary")
         
