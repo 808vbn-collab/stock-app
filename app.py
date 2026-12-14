@@ -77,6 +77,7 @@ def show_modal(si, st_ti):
             rf.update_layout(height=430, xaxis_rangeslider_visible=False, margin=dict(l=10, r=10, t=20, b=10), dragmode='drawline', newshape=dict(line=dict(color='#F59E0B', width=2)))
             st.plotly_chart(rf, use_container_width=True, config=dcfg)
             try: data = load_res()
+try: data = load_res()
 except FileNotFoundError: st.warning("결과 파일 없음"); st.stop()
 
 with st.sidebar:
