@@ -35,7 +35,6 @@ def load_scan_result():
 @st.dialog("📊 일봉 캔들 차트 및 매수 타점", width="large")
 def show_candle_chart_modal(stock_info, strategy_title):
     st.subheader(f"[{strategy_title}] {stock_info['종목명']} ({stock_info['종목코드']}) | {stock_info['종가']:,}원")
-    st.caption(f"발굴 사유: {stock_info['발굴사유']}")
     cdf = pd.DataFrame(stock_info.get('chart_data', []))
     if cdf.empty:
         st.warning("차트 데이터가 없습니다.")
@@ -66,7 +65,7 @@ except FileNotFoundError:
 with st.sidebar:
     st.header("🚀 808 종목발굴")
     st.success(f"👤 접속자: **{st.session_state['current_user']}**")
-    if st.button("🔄 최신 데이터 즉시 새로고침", type="primary", use_container_width=True):
+    if st.button("🔄 데이터 새로고침", type="primary", use_container_width=True):
         st.cache_data.clear()
         st.rerun()
     if st.button("로그아웃", use_container_width=True):
@@ -108,7 +107,7 @@ for idx, key in enumerate(valid_keys):
         with l_col:
             st.subheader("🎯 추천종목 (75점 이상)")
             if sigs:
-                st.caption("👇 아래 종목 줄을 클릭하면 오른쪽 상세 분석이 즉시 바뀝니다.")
+                st.caption("👇 아래 종목 줄을 클릭하면 오른쪽 분석 내용이 즉시 바뀝니다.")
                 for i, item in enumerate(sigs):
                     is_selected = (i == st.session_state[sel_state])
                     btn_type = "primary" if is_selected else "secondary"
@@ -120,7 +119,7 @@ for idx, key in enumerate(valid_keys):
                 st.info("금일 조건을 충족한 발굴 종목이 없습니다.")
                 
         with r_col:
-            st.subheader("🔍 상세 분석 & 차트 / 매매일지")
+            st.subheader("🔍 분석 & 차트 / 매매일지")
             if sigs:
                 cur_i = st.session_state[sel_state]
                 target = sigs[cur_i]
@@ -128,9 +127,14 @@ for idx, key in enumerate(valid_keys):
                 
                 if st.button("📈 일봉 캔들 차트 팝업 열기", key=f"btn_{key}_{cur_i}", type="primary", use_container_width=True):
                     show_candle_chart_modal(target, s_info['title'])
-                    
-                for r in target['발굴사유'].split(" + "):
-                    st.markdown(f"- **{r}**")
+                
+                sep = " || " if " || " in target['발굴사유'] else " + "
+                for r in target['발굴사유'].split(sep):
+                    if " : " in r:
+                        head, detail = r.split(" : ", 1)
+                        st.markdown(f"- **{head}** : {detail}")
+                    else:
+                        st.markdown(f"- **{r}**")
                     
                 with st.form(f"form_{key}_{cur_i}", clear_on_submit=True):
                     fc1, fc2, fc3 = st.columns(3)
@@ -190,7 +194,3 @@ if not j_df.empty:
                     st.rerun()
                 if b2.form_submit_button("🗑️ 이 기록 삭제", use_container_width=True):
                     db.delete_record(int(rec['id']))
-                    st.warning("삭제 완료")
-                    st.rerun()
-else:
-    st.info("등록된 매매일지가 없습니다.")
