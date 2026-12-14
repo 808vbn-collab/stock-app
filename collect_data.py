@@ -52,10 +52,10 @@ def normalize_old_df(df):
     return df
 
 def get_naver_latest_date():
-    """네이버 금융 삼성전자 일별 시세에서 최신 개장일(YYYY-MM-DD) 확인"""
-    url = "https://naver.com"
+    host = "https://" + "https://naver.com"
+    path = "/item/sise_day.naver?code=005930"
     headers = {'User-Agent': 'Mozilla/5.0'}
-    res = requests.get(url, headers=headers, timeout=10)
+    res = requests.get(host + path, headers=headers, timeout=10)
     soup = BeautifulSoup(res.text, 'html.parser')
     for span in soup.select('table.type2 span.tah.p10.gray03'):
         txt = span.text.strip().replace('.', '-')
@@ -65,15 +65,15 @@ def get_naver_latest_date():
     return datetime.now(kst).strftime("%Y-%m-%d")
 
 def fetch_naver_market(sosok, latest_date):
-    """네이버 금융 시가총액 페이지(sosok=0 코스피, 1 코스닥)에서 시총 1,000억 이상 종목 고속 수집"""
     headers = {'User-Agent': 'Mozilla/5.0'}
     rows = []
-    # 시가총액(억), 시가, 고가, 저가, 거래량, 거래대금(백만) 필드 선택 요청
-    base_url = "https://naver.com{}%26page%3D{}&fieldIds=market_sum&fieldIds=open_val&fieldIds=high_val&fieldIds=low_val&fieldIds=quant&fieldIds=amount"
+    host = "https://" + "https://naver.com"
+    endpoint = "/sise/sise_market_sum.naver"
+    fields = "&fieldIds=market_sum&fieldIds=open_val&fieldIds=high_val&fieldIds=low_val&fieldIds=quant&fieldIds=amount"
     
-    for page in range(1, 25):  # 시총 순 정렬이므로 25페이지(1,250위) 이내에 시총 1,000억 이상 모두 포함
-        url = base_url.format(sosok, page)
-        res = requests.get(url, headers=headers, timeout=10)
+    for page in range(1, 25):
+        full_url = f"{host}{endpoint}?sosok={sosok}&page={page}{fields}"
+        res = requests.get(full_url, headers=headers, timeout=10)
         res.encoding = 'euc-kr'
         soup = BeautifulSoup(res.text, 'html.parser')
         table = soup.select_one('table.type_2')
@@ -99,14 +99,14 @@ def fetch_naver_market(sosok, latest_date):
                 return int(t) if t.isdigit() else 0
                 
             close_p = to_int(tds[2])
-            marcap_eok = to_int(tds[6])   # 시가총액(억원)
+            marcap_eok = to_int(tds[6])
             open_p = to_int(tds[7])
             high_p = to_int(tds[8])
             low_p = to_int(tds[9])
             vol = to_int(tds[10])
-            amt_million = to_int(tds[11]) # 거래대금(백만원)
+            amt_million = to_int(tds[11])
             
-            if marcap_eok < 1000:  # 시총 1,000억 미만 도달 시 조기 종료
+            if marcap_eok < 1000:
                 stop_page = True
                 break
                 
