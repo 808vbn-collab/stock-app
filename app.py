@@ -105,7 +105,7 @@ for idx, key in enumerate(valid_keys):
             st.session_state[sel_state] = 0
 
         with l_col:
-            st.subheader("🎯 추천종목 (75점 이상)")
+            st.subheader("🎯 추천종목 (85점 이상)")
             if sigs:
                 st.caption("👇 아래 종목 줄을 클릭하면 오른쪽 분석 내용이 즉시 바뀝니다.")
                 for i, item in enumerate(sigs):
