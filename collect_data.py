@@ -5,6 +5,12 @@ from datetime import datetime, timezone, timedelta
 
 DATA_PATH = "data/all_stocks.csv.gz"
 
+def format_date_str(val):
+    s = str(val).strip().replace('/', '-')
+    if len(s) == 8 and s.isdigit():
+        return f"{s[:4]}-{s[4:6]}-{s[6:]}"
+    return s[:10]
+
 def normalize_old_df(df):
     df.columns = [str(c).strip() for c in df.columns]
     col_map = {
@@ -52,7 +58,7 @@ def normalize_old_df(df):
         df['Name'] = df['Ticker']
 
     df['Ticker'] = df['Ticker'].astype(str).str.strip().str.zfill(6)
-    df['Date'] = df['Date'].astype(str).str.strip()
+    df['Date'] = df['Date'].apply(format_date_str)
     return df
 
 def main():
