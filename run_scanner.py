@@ -46,7 +46,8 @@ def filter_liquid_stocks(df, min_cap=100_000_000_000, min_amount=1_000_000_000):
 
 def prepare_indicators(df):
     d = df.copy().sort_values('Date').reset_index(drop=True)
-    for w in: d[f'MA{w}'] = d['Close'].rolling(w).mean()
+    for w in (5, 20, 60, 120):
+        d[f'MA{w}'] = d['Close'].rolling(w).mean()
     d['Vol_MA20'] = d['Volume'].rolling(20).mean()
     d['Vol_Ratio'] = (d['Volume'] / d['Vol_MA20'].replace(0, np.nan)).fillna(1.0).round(1)
     d['High_60D'] = d['High'].shift(1).rolling(60).max()
