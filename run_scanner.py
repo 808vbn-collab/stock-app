@@ -4,20 +4,10 @@ import numpy as np
 
 def normalize_columns(df):
     df.columns = [str(c).strip() for c in df.columns]
-    col_map = {
-        '날짜': 'Date', '일자': 'Date', '기준일자': 'Date', '거래일': 'Date', 'date': 'Date',
-        '종목코드': 'Ticker', '티커': 'Ticker', '단축코드': 'Ticker', '코드': 'Ticker', 'ticker': 'Ticker',
-        '종목명': 'Name', '한글종목명': 'Name', 'name': 'Name',
-        '시가': 'Open', 'open': 'Open', '고가': 'High', 'high': 'High',
-        '저가': 'Low', 'low': 'Low', '종가': 'Close', '현재가': 'Close', 'close': 'Close',
-        '거래량': 'Volume', 'volume': 'Volume',
-        '시가총액': 'MarketCap', '상장시가총액': 'MarketCap', 'market_cap': 'MarketCap',
-        '거래대금': 'Amount', 'amount': 'Amount'
-    }
+    col_map = {'날짜': 'Date', '일자': 'Date', 'date': 'Date', '종목코드': 'Ticker', '티커': 'Ticker', 'ticker': 'Ticker', '종목명': 'Name', 'name': 'Name', '시가': 'Open', 'open': 'Open', '고가': 'High', 'high': 'High', '저가': 'Low', 'low': 'Low', '종가': 'Close', 'close': 'Close', '거래량': 'Volume', 'volume': 'Volume', '시가총액': 'MarketCap', 'market_cap': 'MarketCap', '거래대금': 'Amount', 'amount': 'Amount'}
     df = df.rename(columns=col_map)
     for col in ('Open', 'High', 'Low', 'Close', 'Volume', 'MarketCap', 'Amount'):
-        if col in df.columns:
-            df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='coerce')
+        if col in df.columns: df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='coerce')
     for ohlc in ('Open', 'High', 'Low'):
         if ohlc not in df.columns: df[ohlc] = df['Close']
     if 'Volume' not in df.columns: df['Volume'] = 100000
@@ -62,8 +52,7 @@ def score_strategies(d):
     for i, row in d.iterrows():
         if pd.isna(row['MA120']) or row['Close'] < row['MA60']:
             gc_s.append(0); gc_r.append(""); pb_s.append(0); pb_r.append(""); bo_s.append(0); bo_r.append(""); continue
-        dt = str(row['Date'])
-        align = bool(row['Is_Align'])
+        dt, align = str(row['Date']), bool(row['Is_Align'])
         a_dt, a_day = get_streak(d, i, 'Is_Align') if align else ("", 0)
         r_dt, r_day = get_streak(d, i, 'Is_RSI50') if bool(row['Is_RSI50']) else ("", 0)
         m_dt, m_day = get_streak(d, i, 'Is_MACD_Bull') if bool(row['Is_MACD_Bull']) else ("", 0)
@@ -146,11 +135,16 @@ def main():
     final_output = {'기준일': str(filtered_df['Date'].max()), '대상종목수': int(filtered_df['Ticker'].nunique()), 'strategies': dict()}
     for key, (title, _, _) in strategies.items():
         sigs = sorted(results[key]['signals'], key=lambda x: (x['점수'], x['시가총액(억)']), reverse=True)
-        summary = {'평균승률(%)': 0, '건당평균수익률(%)': 0, '포트폴리오_MDD(%)': 0, '최종누적자산': 100.0}
-        eq = list()
+        summary, eq = {'평균승률(%)': 0, '건당평균수익률(%)': 0, '포트폴리오_MDD(%)': 0, '최종누적자산': 100.0}, list()
         if results[key]['trades']:
             tt = pd.concat(results[key]['trades'], ignore_index=True).sort_values('매도일').reset_index(drop=True)
             tt['누적자산'] = ((1 + (tt['최종수익률(%)'] / 100) * 0.10).cumprod() * 100).round(2)
             tt['Drawdown(%)'] = (((tt['누적자산'] - tt['누적자산'].cummax()) / tt['누적자산'].cummax()) * 100).round(2)
             summary = {'평균승률(%)': round((len(tt[tt['최종수익률(%)'] > 0]) / len(tt)) * 100, 2), '건당평균수익률(%)': round(tt['최종수익률(%)'].mean(), 2), '포트폴리오_MDD(%)': round(tt['Drawdown(%)'].min(), 2), '최종누적자산': float(tt['누적자산'].iloc[-1])}
             eq = tt[['매도일', '종목명', '청산사유', '최종수익률(%)', '누적자산', 'Drawdown(%)']].to_dict(orient='records')
+        final_output['strategies'][key] = {'title': title, 'summary': summary, 'signals': sigs, 'equity_curve': eq}
+
+    with open('data/scan_result.json', 'w', encoding='utf-8') as f:
+        json.dump(final_output, f, ensure_ascii=False, indent=2)
+
+main()
