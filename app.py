@@ -76,10 +76,11 @@ def show_modal(si, st_ti):
             rf = go.Figure(data=[go.Candlestick(x=xi, open=rdf['Open'], high=rdf['High'], low=rdf['Low'], close=rdf['Close'], increasing_line_color='#EF553B', increasing_fillcolor='#EF553B', decreasing_line_color='#3B82F6', decreasing_fillcolor='#3B82F6')])
             rf.update_layout(height=430, xaxis_rangeslider_visible=False, margin=dict(l=10, r=10, t=20, b=10), dragmode='drawline', newshape=dict(line=dict(color='#F59E0B', width=2)))
             st.plotly_chart(rf, use_container_width=True, config=dcfg)
-            try: data = load_res()
-                
-try: data = load_res()
-except FileNotFoundError: st.warning("결과 파일 없음"); st.stop()
+try:
+    data = load_res()
+except FileNotFoundError:
+    st.warning("결과 파일 없음")
+    st.stop()
 
 with st.sidebar:
     st.header("🚀 808 종목발굴")
@@ -134,17 +135,20 @@ for idx, key in enumerate(vk):
                         db.save_record(st.session_state['user'], tg['종목코드'], tg['종목명'], f"[{si['title']}] {stv}", prv, ylv, mmv); st.success("저장 완료"); st.rerun()
         if eq:
             with st.expander(f"📊 [{si['title']}] 백테스트 누적 수익 곡선 및 낙폭(MDD) 차트 펼쳐보기"):
-                edf = pd.DataFrame(eq); fg = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.08, row_heights=(0.7, 0.3))
+                edf = pd.DataFrame(eq)
+                fg = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.08, row_heights=(0.7, 0.3))
                 fg.add_trace(go.Scatter(x=edf.index, y=edf['누적자산'], mode='lines', line=dict(color='#00CC96', width=2)), row=1, col=1)
                 fg.add_trace(go.Scatter(x=edf.index, y=edf['Drawdown(%)'], mode='lines', fill='tozeroy', line=dict(color='#EF553B', width=1.5)), row=2, col=1)
-                fg.update_layout(height=360, margin=dict(l=10, r=10, t=20, b=10), showlegend=False); st.plotly_chart(fg, use_container_width=True)
-
+                fg.update_layout(height=360, margin=dict(l=10, r=10, t=20, b=10), showlegend=False)
+                st.plotly_chart(fg, use_container_width=True)
 st.divider()
 st.subheader("🗂️ 팀 전체 매수·매도·메모 공유 내역")
 jdf = db.load_records()
 if not jdf.empty:
     f1, f2, f3 = st.columns((1.5, 1, 1))
-    ss = f1.text_input("🔍 종목 검색"); fa = f2.selectbox("👤 작성자", ["전체"] + sorted(jdf['author'].dropna().unique().tolist())); fs = f3.selectbox("📌 상태", ["전체"] + sorted(jdf['status'].dropna().unique().tolist()))
+    ss = f1.text_input("🔍 종목 검색")
+    fa = f2.selectbox("👤 작성자", ["전체"] + sorted(jdf['author'].dropna().unique().tolist()))
+    fs = f3.selectbox("📌 상태", ["전체"] + sorted(jdf['status'].dropna().unique().tolist()))
     fj = jdf.copy()
     if ss: fj = fj[fj['name'].str.contains(ss, case=False, na=False) | fj['ticker'].str.contains(ss, case=False, na=False)]
     if fa != "전체": fj = fj[fj['author'] == fa]
@@ -165,4 +169,3 @@ if not jdf.empty:
                 if eb2.form_submit_button("🗑️ 삭제", use_container_width=True): db.delete_record(int(rec['id'])); st.rerun()
 else:
     st.info("등록된 매매일지가 없습니다.")
-
