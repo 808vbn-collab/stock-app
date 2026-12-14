@@ -81,16 +81,17 @@ def score_all(d):
             pb_s.append(s); pb_r.append(" || ".join(t))
         else: pb_s.append(0); pb_r.append("")
 
-        nw = (r['High'] > 0) and (r['Close'] >= r['High'] * 0.97)
-        no = (r['MA20'] > 0) and (r['Close'] <= r['MA20'] * 1.15)
-        if pd.notna(r['High_60D']) and (r['Close'] > r['High_60D']) and (vr >= 2.0) and (ae >= 150) and nw and no:
+        nw = (r['High'] > 0) and (r['Close'] >= r['High'] * 0.95)
+        no = (r['MA20'] > 0) and (r['Close'] <= r['MA20'] * 1.20)
+        if pd.notna(r['High_60D']) and (r['Close'] > r['High_60D']) and (vr >= 1.5) and (ae >= 50) and nw and no:
             dp = round((r['Close'] / r['MA20']) * 100, 1)
-            s, t = 70, [f"정예 60일 전고점 돌파(70점) : {dt} 발생 (60일 고점 {int(r['High_60D']):,}원 돌파, 거래량 {vr}배, 거래대금 {ae:,}억, 이격 {dp}%)"]
+            s, t = 55, [f"60일 전고점 돌파(55점) : {dt} 발생 (60일 고점 {int(r['High_60D']):,}원 돌파, 이격 {dp}%)"]
+            if ae >= 150 and vr >= 2.0: s += 20; t.append(f"대형 수급 폭발(20점) : 거래대금 {ae:,}억, 거래량 {vr}배 ({vl:,}주)")
+            elif ae >= 50: s += 10; t.append(f"수급 유입(10점) : 거래대금 {ae:,}억, 거래량 {vr}배 ({vl:,}주)")
             if al: s += 15; t.append(f"장기 완전정배열(15점) : {ad}부터 {ay}거래일 연속 정배열 유지")
             else: t.append("장기 완전정배열(0점) : 부분 정배열 상태")
-            if pd.notna(r['High_120D']) and (r['Close'] > r['High_120D']): s += 15; t.append(f"120일 반기 신고가 동시돌파(15점) : 직전 120일 최고가({int(r['High_120D']):,}원)까지 돌파")
-            elif r['MACD'] > r['MACD_Sig']: s += 10; t.append(f"MACD 강세(10점) : {md}부터 {my}거래일 연속 상승 모멘텀 유지")
-            else: t.append("120일 고점/MACD(0점) : 반기 고점 미돌파")
+            if pd.notna(r['High_120D']) and (r['Close'] > r['High_120D']): s += 10; t.append(f"120일 반기 신고가 돌파(10점) : 직전 120일 고점({int(r['High_120D']):,}원) 돌파")
+            elif r['MACD'] > r['MACD_Sig']: s += 5; t.append(f"MACD 강세(5점) : {md}부터 {my}거래일 연속 상승 모멘텀 유지")
             bo_s.append(s); bo_r.append(" || ".join(t))
         else: bo_s.append(0); bo_r.append("")
 
