@@ -59,38 +59,91 @@ def prepare_indicators(df):
     d['MACD_Signal'] = d['MACD'].ewm(span=9, adjust=False).mean()
     d['Prev_MA5'], d['Prev_MA20'] = d['MA5'].shift(1), d['MA20'].shift(1)
     d['Dead_Cross'] = (d['Prev_MA5'] >= d['Prev_MA20']) & (d['MA5'] < d['MA20'])
+    
+    # 연속 유지 일수 및 시작일 계산용 보조 컬럼
+    d['Is_Align'] = (d['MA20'] > d['MA60']) & (d['MA60'] > d['MA120'])
+    d['Is_RSI50'] = d['RSI'] >= 50
+    d['Is_MACD_Bull'] = d['MACD'] > d['MACD_Signal']
     return d
+
+def get_streak_info(d, idx, col_name):
+    """idx 시점 기준으로 col_name 조건이 언제부터 며칠 연속 유지되었는지 반환"""
+    streak = 0
+    start_date = d.loc[idx, 'Date']
+    for k in range(idx, -1, -1):
+        if bool(d.loc[k, col_name]):
+            streak += 1
+            start_date = d.loc[k, 'Date']
+        else:
+            break
+    return start_date, streak
 
 def score_strategies(d):
     gc_s, gc_r, pb_s, pb_r, bo_s, bo_r = [], [], [], [], [], []
-    for _, row in d.iterrows():
+    for i, row in d.iterrows():
         if pd.isna(row['MA120']):
             gc_s.append(0); gc_r.append(""); pb_s.append(0); pb_r.append(""); bo_s.append(0); bo_r.append(""); continue
-        align = (row['MA20'] > row['MA60'] > row['MA120'])
+        
+        dt = str(row['Date'])
+        align = bool(row['Is_Align'])
+        align_start, align_days = get_streak_info(d, i, 'Is_Align') if align else ("", 0)
+        rsi_start, rsi_days = get_streak_info(d, i, 'Is_RSI50') if bool(row['Is_RSI50']) else ("", 0)
+        macd_start, macd_days = get_streak_info(d, i, 'Is_MACD_Bull') if bool(row['Is_MACD_Bull']) else ("", 0)
+
+        # 1. 골든크로스
         if (row['Prev_MA5'] <= row['Prev_MA20']) and (row['MA5'] > row['MA20']):
-            s, r = 40, ["5/20일 골든크로스(40점)"]
-            if align: s += 25; r.append("장기 완전정배열(25점)")
-            if row['Vol_Ratio'] >= 1.5: s += 20; r.append(f"거래량 {row['Vol_Ratio']}배(20점)")
-            if 50 <= row['RSI'] < 70: s += 15; r.append(f"RSI {row['RSI']}(15점)")
-            gc_s.append(s); gc_r.append(" + ".join(r))
-        else: gc_s.append(0); gc_r.append("")
+            s = 40
+            r = [f"5일/20일 골든크로스(40점) : {dt} 발생 (5일선 {int(row['MA5']):,}원 > 20일선 {int(row['MA20']):,}원 상향 돌파)"]
+            if align:
+                s += 25
+                r.append(f"장기 완전정배열(25점) : {align_start}부터 {align_days}거래일 연속 정배열(20>60>120일선) 유지 중")
+            if row['Vol_Ratio'] >= 1.5:
+                s += 20
+                r.append(f"거래량 {row['Vol_Ratio']}배(20점) : 직전 20일 평균 거래량 대비 {row['Vol_Ratio']}배 급증 ({int(row['Volume']):,}주)")
+            if 50 <= row['RSI'] < 70:
+                s += 15
+                r.append(f"RSI {row['RSI']}(15점) : {rsi_start}부터 {rsi_days}거래일 연속 RSI 50 이상 상승 탄력 유지")
+            gc_s.append(s); gc_r.append(" || ".join(r))
+        else:
+            gc_s.append(0); gc_r.append("")
 
+        # 2. 20일선 눌림목
         if align and (abs(row['Low'] - row['MA20']) / row['MA20'] <= 0.02) and (row['Close'] >= row['Open']) and (row['Close'] > row['MA20']):
-            s, r = 45, ["정배열 20일선 눌림목 지지(45점)"]
-            if row['Vol_Ratio'] >= 1.2: s += 20; r.append(f"반등 거래량 {row['Vol_Ratio']}배(20점)")
-            if 45 <= row['RSI'] <= 65: s += 20; r.append(f"건전한 조정 RSI {row['RSI']}(20점)")
-            if row['MACD'] > row['MACD_Signal']: s += 15; r.append("MACD 우상향(15점)")
-            pb_s.append(s); pb_r.append(" + ".join(r))
-        else: pb_s.append(0); pb_r.append("")
+            s = 45
+            r = [f"정배열 20일선 눌림목 지지(45점) : {dt} 발생 ({align_start}부터 {align_days}일째 정배열 속 20일선 {int(row['MA20']):,}원 지지 반등)"]
+            if row['Vol_Ratio'] >= 1.2:
+                s += 20
+                r.append(f"반등 거래량 {row['Vol_Ratio']}배(20점) : 20일 평균 거래량 대비 {row['Vol_Ratio']}배 수급 유입")
+            if 45 <= row['RSI'] <= 65:
+                s += 20
+                r.append(f"건전한 조정 RSI {row['RSI']}(20점) : 과열 없는 적정 강세 구간 유지")
+            if row['MACD'] > row['MACD_Signal']:
+                s += 15
+                r.append(f"MACD 우상향(15점) : {macd_start}부터 {macd_days}거래일 연속 시그널선 상회 유지")
+            pb_s.append(s); pb_r.append(" || ".join(r))
+        else:
+            pb_s.append(0); pb_r.append("")
 
+        # 3. 60일 전고점 돌파
         if pd.notna(row['High_60D']) and row['Close'] > row['High_60D']:
-            s, r = 45, ["60일 전고점 종가 돌파(45점)"]
-            if row['Vol_Ratio'] >= 2.0: s += 25; r.append(f"폭발적 거래량 {row['Vol_Ratio']}배(25점)")
-            elif row['Vol_Ratio'] >= 1.5: s += 15; r.append(f"거래량 {row['Vol_Ratio']}배(15점)")
-            if align: s += 15; r.append("정배열 추세(15점)")
-            if row['MACD'] > row['MACD_Signal']: s += 15; r.append("MACD 강세(15점)")
-            bo_s.append(s); bo_r.append(" + ".join(r))
-        else: bo_s.append(0); bo_r.append("")
+            s = 45
+            r = [f"60일 전고점 종가 돌파(45점) : {dt} 발생 (직전 60일 최고가 {int(row['High_60D']):,}원 상향 돌파)"]
+            if row['Vol_Ratio'] >= 2.0:
+                s += 25
+                r.append(f"폭발적 거래량 {row['Vol_Ratio']}배(25점) : 20일 평균 거래량 대비 {row['Vol_Ratio']}배 대량 거래 동반")
+            elif row['Vol_Ratio'] >= 1.5:
+                s += 15
+                r.append(f"거래량 {row['Vol_Ratio']}배(15점) : 20일 평균 거래량 대비 {row['Vol_Ratio']}배 거래 증가")
+            if align:
+                s += 15
+                r.append(f"장기 완전정배열(15점) : {align_start}부터 {align_days}거래일 연속 정배열 추세 유지")
+            if row['MACD'] > row['MACD_Signal']:
+                s += 15
+                r.append(f"MACD 강세(15점) : {macd_start}부터 {macd_days}거래일 연속 상승 모멘텀 유지")
+            bo_s.append(s); bo_r.append(" || ".join(r))
+        else:
+            bo_s.append(0); bo_r.append("")
+
     d['GC_Score'], d['GC_Reason'], d['PB_Score'], d['PB_Reason'], d['BO_Score'], d['BO_Reason'] = gc_s, gc_r, pb_s, pb_r, bo_s, bo_r
     return d
 
@@ -131,21 +184,3 @@ def main():
             t_df = backtest_by_col(analyzed, s_col, 75)
             if not t_df.empty: t_df['종목명'] = st_name; results[key]['trades'].append(t_df)
 
-    final_output = {'기준일': str(filtered_df['Date'].max()), '대상종목수': int(filtered_df['Ticker'].nunique()), 'strategies': {}}
-    for key, (title, _, _) in strategies.items():
-        sigs = sorted(results[key]['signals'], key=lambda x: (x['점수'], x['시가총액(억)']), reverse=True)
-        if results[key]['trades']:
-            tt = pd.concat(results[key]['trades'], ignore_index=True).sort_values('매도일').reset_index(drop=True)
-            tt['누적자산'] = ((1 + (tt['최종수익률(%)'] / 100) * 0.10).cumprod() * 100).round(2)
-            tt['Drawdown(%)'] = (((tt['누적자산'] - tt['누적자산'].cummax()) / tt['누적자산'].cummax()) * 100).round(2)
-            win_rate = round((len(tt[tt['최종수익률(%)'] > 0]) / len(tt)) * 100, 2)
-            summary = {'평균승률(%)': win_rate, '건당평균수익률(%)': round(tt['최종수익률(%)'].mean(), 2), '포트폴리오_MDD(%)': round(tt['Drawdown(%)'].min(), 2), '최종누적자산': float(tt['누적자산'].iloc[-1])}
-            eq = tt[['매도일', '종목명', '청산사유', '최종수익률(%)', '누적자산', 'Drawdown(%)']].to_dict(orient='records')
-        else:
-            summary, eq = {'평균승률(%)': 0, '건당평균수익률(%)': 0, '포트폴리오_MDD(%)': 0, '최종누적자산': 100.0}, []
-        final_output['strategies'][key] = {'title': title, 'summary': summary, 'signals': sigs, 'equity_curve': eq}
-
-    with open('data/scan_result.json', 'w', encoding='utf-8') as f:
-        json.dump(final_output, f, ensure_ascii=False, indent=2)
-
-main()
