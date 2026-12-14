@@ -37,6 +37,7 @@ def prep_ind(df):
     d['Prev_MA5'], d['Prev_MA20'] = d['MA5'].shift(1), d['MA20'].shift(1)
     d['Dead_Cross'] = (d['Prev_MA5'] >= d['Prev_MA20']) & (d['MA5'] < d['MA20'])
     d['Is_Align'] = (d['MA20'] > d['MA60']) & (d['MA60'] > d['MA120'])
+    d['Is_MidAlign'] = d['MA20'] > d['MA60']
     d['Is_RSI50'] = d['RSI'] >= 50
     d['Is_MACD'] = d['MACD'] > d['MACD_Sig']
     return d
@@ -53,8 +54,9 @@ def score_all(d):
     for i, r in d.iterrows():
         if pd.isna(r['MA120']) or r['Close'] < r['MA60']:
             gc_s.append(0); gc_r.append(""); pb_s.append(0); pb_r.append(""); bo_s.append(0); bo_r.append(""); continue
-        dt, al = str(r['Date']), bool(r['Is_Align'])
+        dt, al, mal = str(r['Date']), bool(r['Is_Align']), bool(r['Is_MidAlign'])
         ad, ay = get_stk(d, i, 'Is_Align') if al else ("", 0)
+        mad, may = get_stk(d, i, 'Is_MidAlign') if mal else ("", 0)
         rd, ry = get_stk(d, i, 'Is_RSI50') if bool(r['Is_RSI50']) else ("", 0)
         md, my = get_stk(d, i, 'Is_MACD') if bool(r['Is_MACD']) else ("", 0)
         vr, vl, ae = r['Vol_Ratio'], int(r['Volume']), round(r['Amount'] / 100_000_000)
@@ -70,13 +72,17 @@ def score_all(d):
             gc_s.append(s); gc_r.append(" || ".join(t))
         else: gc_s.append(0); gc_r.append("")
 
-        if al and (abs(r['Low'] - r['MA20']) / r['MA20'] <= 0.02) and (r['Close'] > r['Open']) and (r['Close'] > r['MA20']) and (vr >= 1.2):
-            s, t = 45, [f"정배열 20일선 눌림목 양봉지지(45점) : {dt} 발생 ({ad}부터 {ay}일째 정배열 속 20일선 {int(r['MA20']):,}원 지지)"]
-            if vr >= 1.5: s += 25; t.append(f"반등 거래량 {vr}배(25점) : 20일 평균 대비 {vr}배 강한 수급 유입 ({vl:,}주)")
-            else: s += 15; t.append(f"반등 거래량 {vr}배(15점) : 20일 평균 대비 {vr}배 수급 유입 ({vl:,}주)")
-            if 45 <= r['RSI'] <= 65: s += 15; t.append(f"건전한 조정 RSI {r['RSI']}(15점) : 과열 없는 적정 강세 구간")
-            else: t.append(f"RSI {r['RSI']}(0점) : 적정 조정 구간(45~65) 외")
-            if r['MACD'] > r['MACD_Sig']: s += 15; t.append(f"MACD 우상향(15점) : {md}부터 {my}거래일 연속 시그널선 상회")
+        gap_20 = (r['Low'] - r['MA20']) / r['MA20']
+        if mal and (-0.03 <= gap_20 <= 0.035) and (r['Close'] >= r['Open']) and (r['Close'] > r['MA20']):
+            s, t = 50, [f"20일선 눌림목 양봉지지(50점) : {dt} 발생 ({mad}부터 {may}일째 20>60일 정배열 속 20일선 {int(r['MA20']):,}원 지지)"]
+            if al: s += 15; t.append(f"장기 완전정배열(15점) : {ad}부터 {ay}거래일 연속 20>60>120일 정배열 유지")
+            else: t.append("장기 완전정배열(0점) : 중기 정배열(20>60일선) 단계")
+            if vr >= 1.2: s += 15; t.append(f"반등 거래량 {vr}배(15점) : 20일 평균 대비 {vr}배 수급 유입 ({vl:,}주)")
+            elif vr <= 0.8: s += 10; t.append(f"건전한 거래량 감소 {vr}배(10점) : 매물 소화 후 조용한 지지 ({vl:,}주)")
+            else: t.append(f"거래량 {vr}배(0점) : 평균 수준 거래량 ({vl:,}주)")
+            if 45 <= r['RSI'] <= 68: s += 10; t.append(f"건전한 조정 RSI {r['RSI']}(10점) : 과열 없는 적정 강세 구간")
+            else: t.append(f"RSI {r['RSI']}(0점) : 적정 조정 구간(45~68) 외")
+            if r['MACD'] > r['MACD_Sig']: s += 10; t.append(f"MACD 우상향(10점) : {md}부터 {my}거래일 연속 시그널선 상회")
             else: t.append("MACD(0점) : 시그널선 하회 상태")
             pb_s.append(s); pb_r.append(" || ".join(t))
         else: pb_s.append(0); pb_r.append("")
@@ -126,7 +132,6 @@ def main():
             if lt[sc] >= 85: res[k]['signals'].append({'종목코드': tk, '종목명': nm, '종가': int(lt['Close']), '시가총액(억)': round(lt['MarketCap'] / 100_000_000), '점수': int(lt[sc]), '발굴사유': lt[rc], 'chart_data': cd})
             td = bt_col(an, sc, 85)
             if not td.empty: td['종목명'] = nm; res[k]['trades'].append(td)
-
     out = {'기준일': str(f_df['Date'].max()), '대상종목수': int(f_df['Ticker'].nunique()), 'strategies': dict()}
     for k, (ti, _, _) in st_map.items():
         sg = sorted(res[k]['signals'], key=lambda x: (x['점수'], x['시가총액(억)']), reverse=True)
@@ -138,7 +143,6 @@ def main():
             sm = {'평균승률(%)': round((len(tt[tt['최종수익률(%)'] > 0]) / len(tt)) * 100, 2), '건당평균수익률(%)': round(tt['최종수익률(%)'].mean(), 2), '포트폴리오_MDD(%)': round(tt['Drawdown(%)'].min(), 2), '최종누적자산': float(tt['누적자산'].iloc[-1])}
             eq = tt[['매도일', '종목명', '청산사유', '최종수익률(%)', '누적자산', 'Drawdown(%)']].to_dict(orient='records')
         out['strategies'][k] = {'title': ti, 'summary': sm, 'signals': sg, 'equity_curve': eq}
-
     with open('data/scan_result.json', 'w', encoding='utf-8') as f: json.dump(out, f, ensure_ascii=False, indent=2)
 
 main()
