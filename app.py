@@ -101,57 +101,43 @@ for idx, key in enumerate(valid_keys):
         st.divider()
         l_col, r_col = st.columns([1.3, 1.1])
         
-        state_key = f"active_idx_{key}"
-        if state_key not in st.session_state or st.session_state[state_key] >= len(sigs):
-            st.session_state[state_key] = 0
-
+        selected_row_idx = 0
         with l_col:
-            st.subheader(f"🎯 [{s_info['title']}] 추천 종목 (75점 이상)")
+            st.subheader("🎯 추천종목 (75점 이상)")
             if sigs:
-                st.caption("👇 왼쪽 **[보기]** 체크박스를 클릭하면 오른쪽 상세 분석이 즉시 바뀝니다.")
-                df_sigs = pd.DataFrame(sigs)[['종목코드', '종목명', '종가', '시가총액(억)', '점수']].copy()
-                df_sigs.insert(0, '보기', [i == st.session_state[state_key] for i in range(len(df_sigs))])
-                
-                edited = st.data_editor(
+                st.caption("👇 표에서 원하는 종목 줄을 클릭하면 오른쪽에 해당 종목만 표시됩니다.")
+                df_sigs = pd.DataFrame(sigs)[['종목코드', '종목명', '종가', '시가총액(억)', '점수']]
+                event = st.dataframe(
                     df_sigs,
                     use_container_width=True,
                     hide_index=True,
-                    disabled=['종목코드', '종목명', '종가', '시가총액(억)', '점수'],
-                    key=f"ed_{key}"
+                    on_select="rerun",
+                    selection_mode="single-row",
+                    key=f"grid_{key}"
                 )
-                
-                checked_indices = edited.index[edited['보기'] == True].tolist()
-                new_indices = [i for i in checked_indices if i != st.session_state[state_key]]
-                if new_indices:
-                    st.session_state[state_key] = new_indices[0]
-                    st.rerun()
+                if event and event.selection and event.selection.rows:
+                    selected_row_idx = event.selection.rows[0]
             else:
                 st.info("금일 조건을 충족한 발굴 종목이 없습니다.")
                 
         with r_col:
             st.subheader("🔍 상세 분석 & 차트 / 매매일지")
             if sigs:
-                cur_idx = st.session_state[state_key]
-                labels = [f"{s['종목명']} ({s['종목코드']}) - {s['점수']}점" for s in sigs]
+                target = sigs[selected_row_idx]
+                st.info(f"**{target['종목명']} ({target['종목코드']})** | 현재가: **{target['종가']:,}원** | 점수: **{target['점수']}점**")
                 
-                def on_select_change():
-                    chosen = st.session_state[f"sb_{key}"]
-                    st.session_state[state_key] = labels.index(chosen)
-
-                st.selectbox("종목 직접 선택:", labels, index=cur_idx, key=f"sb_{key}", on_change=on_select_change)
-                target = sigs[st.session_state[state_key]]
-                
-                st.info(f"선택 종목: **{target['종목명']} ({target['종목코드']})** | 현재가: **{target['종가']:,}원**")
-                if st.button("📈 일봉 캔들 차트 팝업 열기", key=f"btn_{key}", type="primary", use_container_width=True):
+                if st.button("📈 일봉 캔들 차트 팝업 열기", key=f"btn_{key}_{selected_row_idx}", type="primary", use_container_width=True):
                     show_candle_chart_modal(target, s_info['title'])
+                    
                 for r in target['발굴사유'].split(" + "):
                     st.markdown(f"- **{r}**")
-                with st.form(f"form_{key}", clear_on_submit=True):
+                    
+                with st.form(f"form_{key}_{selected_row_idx}", clear_on_submit=True):
                     fc1, fc2, fc3 = st.columns(3)
                     status = fc1.selectbox("상태", ["매수진입", "관심보류", "매수거절", "익절청산", "손절청산"])
                     price = fc2.number_input("단가(원)", min_value=0, value=int(target['종가']), step=100)
                     yld = fc3.number_input("수익률(%)", value=0.0, step=0.5)
-                    memo = st.text_input("투자 메모", placeholder=f"[{s_info['title']}] 진입 근거 및 메모")
+                    memo = st.text_input("투자 메모", placeholder=f"[{target['종목명']}] 진입 근거 및 메모")
                     if st.form_submit_button("GitHub DB 영구 저장"):
                         db.save_record(st.session_state['current_user'], target['종목코드'], target['종목명'], f"[{s_info['title']}] {status}", price, yld, memo)
                         st.success("저장 및 GitHub 영구 백업 완료!")
@@ -196,3 +182,15 @@ if not j_df.empty:
                 n_stat = ec1.text_input("상태 수정", value=str(rec['status']))
                 n_price = ec2.number_input("단가(원) 수정", min_value=0, value=int(rec['entry_price']), step=100)
                 n_yld = ec3.number_input("수익률(%) 수정", value=float(rec['yield_pct']), step=0.5)
+                n_memo = st.text_input("메모 수정", value=str(rec['memo']) if pd.notna(rec['memo']) else "")
+                b1, b2 = st.columns(2)
+                if b1.form_submit_button("💾 수정 내용 저장", type="primary", use_container_width=True):
+                    db.update_record(int(rec['id']), n_stat, n_price, n_yld, n_memo)
+                    st.success("수정 완료")
+                    st.rerun()
+                if b2.form_submit_button("🗑️ 이 기록 삭제", use_container_width=True):
+                    db.delete_record(int(rec['id']))
+                    st.warning("삭제 완료")
+                    st.rerun()
+else:
+    st.info("등록된 매매일지가 없습니다.")
