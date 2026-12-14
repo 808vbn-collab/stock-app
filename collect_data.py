@@ -8,7 +8,7 @@ DATA_PATH = "data/all_stocks.csv.gz"
 def normalize_old_df(df):
     df.columns = [str(c).strip() for c in df.columns]
     col_map = {
-        '날짜': 'Date', '일자': 'Date', '기준일자': 'Date', '거래일': 'Date', 'date': 'Date',
+        '날짜': 'Date', '일자': 'Date', '기준일자': 'Date', '거래일': 'Date', '거래일자': 'Date', 'date': 'Date',
         '종목코드': 'Ticker', '티커': 'Ticker', '단축코드': 'Ticker', '코드': 'Ticker', 'ticker': 'Ticker',
         '종목명': 'Name', '한글종목명': 'Name', 'name': 'Name',
         '시가': 'Open', 'open': 'Open', '고가': 'High', 'high': 'High',
@@ -18,14 +18,39 @@ def normalize_old_df(df):
         '거래대금': 'Amount', 'amount': 'Amount'
     }
     df = df.rename(columns=col_map)
-    if 'Ticker' not in df.columns:
-        df['Ticker'] = df.iloc[:, 0]
-    if 'Name' not in df.columns:
-        df['Name'] = df['Ticker']
+
+    if 'Date' not in df.columns:
+        d_cols = [c for c in df.columns if str(c).replace('-', '').replace('/', '').isdigit() and len(str(c).replace('-', '').replace('/', '')) == 8]
+        if len(d_cols) >= 10:
+            id_v = [c for c in ['Ticker', 'Name'] if c in df.columns] or [df.columns[0]]
+            if 'Ticker' not in df.columns:
+                df = df.rename(columns={df.columns[0]: 'Ticker'})
+            df = df.melt(id_vars=id_v, value_vars=d_cols, var_name='Date', value_name='Close')
+
+    if 'Date' not in df.columns:
+        for c in df.columns:
+            s = str(df[c].dropna().iloc[0]).replace('-', '').replace('/', '')
+            if s.isdigit() and len(s) == 8 and s.startswith(('201', '202')):
+                df = df.rename(columns={c: 'Date'})
+                break
+
+    if 'Date' not in df.columns:
+        df = df.rename(columns={df.columns[0]: 'Date'})
+
+    for ohlc in ['Open', 'High', 'Low']:
+        if ohlc not in df.columns and 'Close' in df.columns:
+            df[ohlc] = df['Close']
+    if 'Volume' not in df.columns:
+        df['Volume'] = 100000
     if 'Amount' not in df.columns and {'Close', 'Volume'}.issubset(df.columns):
         df['Amount'] = pd.to_numeric(df['Close'], errors='coerce') * pd.to_numeric(df['Volume'], errors='coerce')
     if 'MarketCap' not in df.columns:
         df['MarketCap'] = 200_000_000_000
+    if 'Ticker' not in df.columns:
+        df['Ticker'] = df.iloc[:, 1] if len(df.columns) > 1 else df.iloc[:, 0]
+    if 'Name' not in df.columns:
+        df['Name'] = df['Ticker']
+
     df['Ticker'] = df['Ticker'].astype(str).str.strip().str.zfill(6)
     df['Date'] = df['Date'].astype(str).str.strip()
     return df
