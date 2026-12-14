@@ -15,17 +15,17 @@ def normalize_columns(df):
         '거래대금': 'Amount', 'amount': 'Amount'
     }
     df = df.rename(columns=col_map)
-    for col in ['Open', 'High', 'Low', 'Close', 'Volume', 'MarketCap', 'Amount']:
+    for col in ('Open', 'High', 'Low', 'Close', 'Volume', 'MarketCap', 'Amount'):
         if col in df.columns:
             df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='coerce')
-    for ohlc in ['Open', 'High', 'Low']:
+    for ohlc in ('Open', 'High', 'Low'):
         if ohlc not in df.columns: df[ohlc] = df['Close']
     if 'Volume' not in df.columns: df['Volume'] = 100000
     if 'Amount' not in df.columns: df['Amount'] = df['Close'] * df['Volume']
     if 'MarketCap' not in df.columns: df['MarketCap'] = 200_000_000_000
     df['Ticker'] = df['Ticker'].astype(str).str.strip().str.zfill(6)
     df['Date'] = df['Date'].astype(str).str.strip()
-    return df.dropna(subset=['Date', 'Close'])
+    return df.dropna(subset=('Date', 'Close'))
 
 def filter_liquid_stocks(df, min_cap=100_000_000_000, min_amount=1_000_000_000):
     latest = df[df['Date'] == df['Date'].max()]
@@ -64,7 +64,7 @@ def get_streak_info(d, idx, col_name):
     return start_date, streak
 
 def score_strategies(d):
-    gc_s, gc_r, pb_s, pb_r, bo_s, bo_r = [], [], [], [], [], []
+    gc_s, gc_r, pb_s, pb_r, bo_s, bo_r = list(), list(), list(), list(), list(), list()
     for i, row in d.iterrows():
         if pd.isna(row['MA120']):
             gc_s.append(0); gc_r.append(""); pb_s.append(0); pb_r.append(""); bo_s.append(0); bo_r.append(""); continue
@@ -130,8 +130,8 @@ def score_strategies(d):
     return d
 
 def backtest_by_col(df, score_col, min_score=75):
-    sim = df.dropna(subset=['MA120']).reset_index(drop=True)
-    in_pos, buy_p, high_p, half, ret, trades = False, 0.0, 0.0, False, 0.0, []
+    sim = df.dropna(subset=('MA120',)).reset_index(drop=True)
+    in_pos, buy_p, high_p, half, ret, trades = False, 0.0, 0.0, False, 0.0, list()
     for i in range(len(sim)):
         row = sim.iloc[i]; cp = row['Close']
         if not in_pos:
@@ -153,7 +153,7 @@ def main():
     raw_df = normalize_columns(pd.read_csv('data/all_stocks.csv.gz', dtype=str))
     filtered_df = filter_liquid_stocks(raw_df)
     strategies = {'golden_cross': ('골든크로스', 'GC_Score', 'GC_Reason'), 'pullback': ('20일선 눌림목', 'PB_Score', 'PB_Reason'), 'breakout': ('60일 전고점 돌파', 'BO_Score', 'BO_Reason')}
-    results = {k: {'signals': [], 'trades': []} for k in strategies}
+    results = {k: {'signals': list(), 'trades': list()} for k in strategies}
     for ticker, group in filtered_df.groupby('Ticker'):
         if len(group) < 130: continue
         analyzed = score_strategies(prepare_indicators(group))
@@ -166,7 +166,7 @@ def main():
             t_df = backtest_by_col(analyzed, s_col, 75)
             if not t_df.empty: t_df['종목명'] = st_name; results[key]['trades'].append(t_df)
 
-    final_output = {'기준일': str(filtered_df['Date'].max()), '대상종목수': int(filtered_df['Ticker'].nunique()), 'strategies': {}}
+    final_output = {'기준일': str(filtered_df['Date'].max()), '대상종목수': int(filtered_df['Ticker'].nunique()), 'strategies': dict()}
     for key, (title, _, _) in strategies.items():
         sigs = sorted(results[key]['signals'], key=lambda x: (x['점수'], x['시가총액(억)']), reverse=True)
         if results[key]['trades']:
