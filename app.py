@@ -15,7 +15,7 @@ def check_password():
     st.caption("허가된 팀원(3인)만 접근할 수 있습니다. 팀 공용 비밀번호를 입력해 주세요.")
     
     with st.form("login_form"):
-        user_name = st.selectbox("접속자 선택", ["대형", "양애", "황산"])
+        user_name = st.selectbox("접속자 선택", ["대형", "팀원A", "팀원B"])
         pwd = st.text_input("팀 접속 비밀번호", type="password")
         submitted = st.form_submit_button("접속하기", type="primary")
         
@@ -70,17 +70,25 @@ def show_candle_chart_modal(stock_info, strategy_title):
 try:
     data = load_scan_result()
 except FileNotFoundError:
-    st.warning("아직 첫 번째 분석 결과(data/scan_result.json)가 생성되지 않았습니다. GitHub Actions에서 워크플로우를 1회 실행해 주세요.")
+    st.warning("분석 결과 파일(data/scan_result.json)이 없습니다. GitHub Actions를 실행해 주세요.")
     st.stop()
 
 with st.sidebar:
     st.success(f"👤 접속자: **{st.session_state['current_user']}**")
-    if st.button("로그아웃"):
+    
+    # 최신 데이터 즉시 새로고침 버튼
+    if st.button("🔄 최신 데이터 즉시 새로고침", type="primary", use_container_width=True):
+        st.cache_data.clear()
+        st.rerun()
+        
+    if st.button("로그아웃", use_container_width=True):
         st.session_state["authenticated"] = False
         st.rerun()
+        
     st.divider()
-    st.caption(f"기준일: {data.get('기준일', '-')}")
-    st.caption(f"유동성 필터 통과: {data.get('대상종목수', 0):,}종목")
+    st.caption(f"📅 데이터 기준일: **{data.get('기준일', '-')}**")
+    st.caption(f"📊 유동성 필터 통과: **{data.get('대상종목수', 0):,}종목**")
+    st.caption("⏰ 매일 19:30(KST) 자동 갱신")
 
 st.title("📈 다중 전략 종목 발굴 & 팀 공유 대시보드")
 
