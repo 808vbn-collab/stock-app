@@ -11,7 +11,7 @@ def check_password():
     if st.session_state.get("authenticated", False):
         return True
 
-    st.title("🔒 팀 전용 주식 발굴 대시보드 로그인")
+    st.title("🔒 팀원 로그인")
     st.caption("허가된 팀원(3인)만 접근할 수 있습니다. 팀 공용 비밀번호를 입력해 주세요.")
     
     with st.form("login_form"):
