@@ -3,7 +3,6 @@ import pandas as pd
 import numpy as np
 
 def normalize_columns(df):
-    # 1. 공백 제거 및 소문자/한글 매핑 확장
     df.columns = [str(c).strip() for c in df.columns]
     col_map = {
         '날짜': 'Date', '일자': 'Date', '기준일자': 'Date', '거래일': 'Date', '거래일자': 'Date', 'date': 'Date', 'Date': 'Date',
@@ -19,7 +18,6 @@ def normalize_columns(df):
     }
     df = df.rename(columns=col_map)
 
-    # 2. 만약 날짜가 가로(열 이름: 2025-12-01, 20251201 등)로 펼쳐진 형태라면 세로(Long) 형태로 자동 변환
     if 'Date' not in df.columns:
         date_like_cols = [c for c in df.columns if str(c).replace('-', '').replace('/', '').isdigit() and len(str(c).replace('-', '').replace('/', '')) == 8]
         if len(date_like_cols) >= 10:
@@ -29,7 +27,6 @@ def normalize_columns(df):
                 id_vars = ['Ticker']
             df = df.melt(id_vars=id_vars, value_vars=date_like_cols, var_name='Date', value_name='Close')
 
-    # 3. 여전히 Date 컬럼이 없으면 첫 번째 열이나 인덱스가 날짜인지 자동 탐색
     if 'Date' not in df.columns:
         for c in df.columns:
             sample = str(df[c].dropna().iloc[0]).replace('-', '').replace('/', '')
@@ -40,7 +37,6 @@ def normalize_columns(df):
     if 'Date' not in df.columns:
         raise KeyError(f"날짜 컬럼을 찾을 수 없습니다. 현재 CSV 컬럼 목록: {list(df.columns)}")
 
-    # 4. 필수 가격/거래량 컬럼 보완 (종가만 있는 파일일 경우 시가·고가·저가·거래량 자동 보완)
     for num_col in ['Open', 'High', 'Low', 'Close', 'Volume', 'MarketCap', 'Amount']:
         if num_col in df.columns:
             df[num_col] = pd.to_numeric(df[num_col].astype(str).str.replace(',', ''), errors='coerce')
@@ -108,46 +104,78 @@ def score_strategies(data):
 
     for _, row in data.iterrows():
         if pd.isna(row['MA120']):
-            gc_scores.append(0); gc_reasons.append("")
-            pb_scores.append(0); pb_reasons.append("")
-            bo_scores.append(0); bo_reasons.append("")
+            gc_scores.append(0)
+            gc_reasons.append("")
+            pb_scores.append(0)
+            pb_reasons.append("")
+            bo_scores.append(0)
+            bo_reasons.append("")
             continue
 
         is_full_align = (row['MA20'] > row['MA60'] > row['MA120'])
         
         if (row['Prev_MA5'] <= row['Prev_MA20']) and (row['MA5'] > row['MA20']):
             s, r = 40, ["5/20일 골든크로스(40점)"]
-            if is_full_align: s += 25; r.append("장기 완전정배열(25점)")
-            if row['Vol_Ratio'] >= 1.5: s += 20; r.append(f"거래량 {row['Vol_Ratio']}배(20점)")
-            if 50 <= row['RSI'] < 70: s += 15; r.append(f"RSI {row['RSI']}(15점)")
-            gc_scores.append(s); gc_reasons.append(" + ".join(r))
+            if is_full_align:
+                s += 25
+                r.append("장기 완전정배열(25점)")
+            if row['Vol_Ratio'] >= 1.5:
+                s += 20
+                r.append(f"거래량 {row['Vol_Ratio']}배(20점)")
+            if 50 <= row['RSI'] < 70:
+                s += 15
+                r.append(f"RSI {row['RSI']}(15점)")
+            gc_scores.append(s)
+            gc_reasons.append(" + ".join(r))
         else:
-            gc_scores.append(0); gc_reasons.append("")
+            gc_scores.append(0)
+            gc_reasons.append("")
 
         near_ma20 = abs(row['Low'] - row['MA20']) / row['MA20'] <= 0.02
         is_bullish = row['Close'] >= row['Open'] and row['Close'] > row['MA20']
         if is_full_align and near_ma20 and is_bullish:
             s, r = 45, ["정배열 20일선 눌림목 지지(45점)"]
-            if row['Vol_Ratio'] >= 1.2: s += 20; r.append(f"반등 거래량 {row['Vol_Ratio']}배(20점)")
-            if 45 <= row['RSI'] <= 65: s += 20; r.append(f"건전한 조정 RSI {row['RSI']}(20점)")
-            if row['MACD'] > row['MACD_Signal']: s += 15; r.append("MACD 우상향(15점)")
-            pb_scores.append(s); pb_reasons.append(" + ".join(r))
+            if row['Vol_Ratio'] >= 1.2:
+                s += 20
+                r.append(f"반등 거래량 {row['Vol_Ratio']}배(20점)")
+            if 45 <= row['RSI'] <= 65:
+                s += 20
+                r.append(f"건전한 조정 RSI {row['RSI']}(20점)")
+            if row['MACD'] > row['MACD_Signal']:
+                s += 15
+                r.append("MACD 우상향(15점)")
+            pb_scores.append(s)
+            pb_reasons.append(" + ".join(r))
         else:
-            pb_scores.append(0); pb_reasons.append("")
+            pb_scores.append(0)
+            pb_reasons.append("")
 
         if pd.notna(row['High_60D']) and row['Close'] > row['High_60D']:
             s, r = 45, ["60일 전고점 종가 돌파(45점)"]
-            if row['Vol_Ratio'] >= 2.0: s += 25; r.append(f"폭발적 거래량 {row['Vol_Ratio']}배(25점)")
-            elif row['Vol_Ratio'] >= 1.5: s += 15; r.append(f"거래량 {row['Vol_Ratio']}배(15점)")
-            if is_full_align: s += 15; r.append("정배열 추세(15점)")
-            if row['MACD'] > row['MACD_Signal']: s += 15; r.append("MACD 강세(15점)")
-            bo_scores.append(s); bo_reasons.append(" + ".join(r))
+            if row['Vol_Ratio'] >= 2.0:
+                s += 25
+                r.append(f"폭발적 거래량 {row['Vol_Ratio']}배(25점)")
+            elif row['Vol_Ratio'] >= 1.5:
+                s += 15
+                r.append(f"거래량 {row['Vol_Ratio']}배(15점)")
+            if is_full_align:
+                s += 15
+                r.append("정배열 추세(15점)")
+            if row['MACD'] > row['MACD_Signal']:
+                s += 15
+                r.append("MACD 강세(15점)")
+            bo_scores.append(s)
+            bo_reasons.append(" + ".join(r))
         else:
-            bo_scores.append(0); bo_reasons.append("")
+            bo_scores.append(0)
+            bo_reasons.append("")
 
-    data['GC_Score'], data['GC_Reason'] = gc_scores, gc_reasons
-    data['PB_Score'], data['PB_Reason'] = pb_scores, pb_reasons
-    data['BO_Score'], data['BO_Reason'] = bo_scores, bo_reasons
+    data['GC_Score'] = gc_scores
+    data['GC_Reason'] = gc_reasons
+    data['PB_Score'] = pb_scores
+    data['PB_Reason'] = pb_reasons
+    data['BO_Score'] = bo_scores
+    data['BO_Reason'] = bo_reasons
     return data
 
 def backtest_by_col(df, score_col, min_score=75, stop_loss=-0.05, take_profit=0.10, trailing_stop=-0.05, fee=0.002):
@@ -169,10 +197,14 @@ def backtest_by_col(df, score_col, min_score=75, stop_loss=-0.05, take_profit=0.
                 half = True
             w = 0.5 if half else 1.0
             reason = None
-            if p_buy <= stop_loss and not half: reason = "손절(-5%)"
-            elif half and p_high <= trailing_stop: reason = "트레일링스탑"
-            elif row['Dead_Cross']: reason = "데드크로스"
-            elif i == len(sim_df) - 1: reason = "기간종료"
+            if p_buy <= stop_loss and not half:
+                reason = "손절(-5%)"
+            elif half and p_high <= trailing_stop:
+                reason = "트레일링스탑"
+            elif row['Dead_Cross']:
+                reason = "데드크로스"
+            elif i == len(sim_df) - 1:
+                reason = "기간종료"
             if reason:
                 ret += (p_buy - fee) * w
                 trades.append({'매도일': str(row['Date']), '청산사유': reason, '최종수익률(%)': round(ret * 100, 2)})
@@ -193,7 +225,8 @@ def main():
     min_score = 75
 
     for ticker, group in filtered_df.groupby('Ticker'):
-        if len(group) < 130: continue
+        if len(group) < 130:
+            continue
         analyzed = score_strategies(prepare_indicators(group))
         last = analyzed.iloc[-1]
         chart_cols = ['Date', 'Open', 'High', 'Low', 'Close', 'Volume', 'MA5', 'MA20', 'MA60', 'MA120']
@@ -202,7 +235,4 @@ def main():
         for key, meta in strategies.items():
             if last[meta['score_col']] >= min_score:
                 results[key]['signals'].append({
-                    '종목코드': ticker, '종목명': str(group['Name'].iloc[-1]),
-                    '종가': int(last['Close']), '시가총액(억)': round(last['MarketCap'] / 100_000_000),
-                    '점수': int(last[meta['score_col']]), '발굴사유': last[meta['reason_col']],
-                    'chart_data': chart_data
+                    '종목코드': ticker,
