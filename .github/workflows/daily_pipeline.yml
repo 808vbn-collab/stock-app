@@ -2,8 +2,8 @@ name: Daily Stock Collection, Scan & Backtest Pipeline
 
 on:
   schedule:
-    # 월~금 한국시간(KST) 19:30 자동 실행 (UTC 10:30)
-    - cron: '30 10 * * 1-5'
+    # 월~금 한국시간(KST) 19:17 자동 실행 (UTC 10:17 - 서버 대기열 회피)
+    - cron: '17 10 * * 1-5'
   workflow_dispatch:
 
 permissions:
@@ -24,19 +24,20 @@ jobs:
 
       - name: 3. 필수 라이브러리 설치
         run: |
-          pip install pandas numpy finance-datareader requests
+          pip install pandas numpy requests beautifulsoup4
 
-      - name: 4. [1단계] 당일 전종목 주가 데이터 초고속 수집
+      - name: 4. [1단계] 빈 날짜(11/28~12/13) 데이터 보충 및 당일 주가 초고속 수집
         run: |
+          python backfill_gap.py
           python collect_data.py
 
-      - name: 5. [2단계] 골든크로스·눌림목·돌파 스캔 및 백테스트 실행
+      - name: 5. [2단계] 실전 골든크로스·눌림목·돌파 스캔 및 백테스트 실행
         run: |
           python run_scanner.py
 
       - name: 6. [3단계] 갱신된 주가 데이터 및 분석 결과 저장소 반영
         run: |
-          git config --local user.email "github-actions[bot]@https://github.com"
+          git config --local user.email "41898282+github-actions[bot]@https://github.com"
           git config --local user.name "github-actions[bot]"
           git add data/all_stocks.csv.gz data/scan_result.json
           git diff --quiet && git diff --staged --quiet || (git commit -m "chore: daily data collection & scan update" && git push)
