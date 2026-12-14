@@ -101,38 +101,38 @@ for idx, key in enumerate(valid_keys):
         st.divider()
         l_col, r_col = st.columns([1.3, 1.1])
         
-        selected_row_idx = 0
+        sel_state = f"selected_row_{key}"
+        if sel_state not in st.session_state or st.session_state[sel_state] >= len(sigs):
+            st.session_state[sel_state] = 0
+
         with l_col:
             st.subheader("🎯 추천종목 (75점 이상)")
             if sigs:
-                st.caption("👇 표에서 원하는 종목 줄을 클릭하면 오른쪽에 해당 종목만 표시됩니다.")
-                df_sigs = pd.DataFrame(sigs)[['종목코드', '종목명', '종가', '시가총액(억)', '점수']]
-                event = st.dataframe(
-                    df_sigs,
-                    use_container_width=True,
-                    hide_index=True,
-                    on_select="rerun",
-                    selection_mode="single-row",
-                    key=f"grid_{key}"
-                )
-                if event and event.selection and event.selection.rows:
-                    selected_row_idx = event.selection.rows[0]
+                st.caption("👇 아래 종목 줄을 클릭하면 오른쪽 상세 분석이 즉시 바뀝니다.")
+                for i, item in enumerate(sigs):
+                    is_selected = (i == st.session_state[sel_state])
+                    btn_type = "primary" if is_selected else "secondary"
+                    row_label = f"{'▶ ' if is_selected else ''}{item['종목명']} ({item['종목코드']})  |  {item['종가']:,}원  |  시총 {item['시가총액(억)']:,}억  |  {item['점수']}점"
+                    if st.button(row_label, key=f"row_btn_{key}_{i}", type=btn_type, use_container_width=True):
+                        st.session_state[sel_state] = i
+                        st.rerun()
             else:
                 st.info("금일 조건을 충족한 발굴 종목이 없습니다.")
                 
         with r_col:
             st.subheader("🔍 상세 분석 & 차트 / 매매일지")
             if sigs:
-                target = sigs[selected_row_idx]
+                cur_i = st.session_state[sel_state]
+                target = sigs[cur_i]
                 st.info(f"**{target['종목명']} ({target['종목코드']})** | 현재가: **{target['종가']:,}원** | 점수: **{target['점수']}점**")
                 
-                if st.button("📈 일봉 캔들 차트 팝업 열기", key=f"btn_{key}_{selected_row_idx}", type="primary", use_container_width=True):
+                if st.button("📈 일봉 캔들 차트 팝업 열기", key=f"btn_{key}_{cur_i}", type="primary", use_container_width=True):
                     show_candle_chart_modal(target, s_info['title'])
                     
                 for r in target['발굴사유'].split(" + "):
                     st.markdown(f"- **{r}**")
                     
-                with st.form(f"form_{key}_{selected_row_idx}", clear_on_submit=True):
+                with st.form(f"form_{key}_{cur_i}", clear_on_submit=True):
                     fc1, fc2, fc3 = st.columns(3)
                     status = fc1.selectbox("상태", ["매수진입", "관심보류", "매수거절", "익절청산", "손절청산"])
                     price = fc2.number_input("단가(원)", min_value=0, value=int(target['종가']), step=100)
