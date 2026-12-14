@@ -15,26 +15,14 @@ def normalize_columns(df):
         '거래대금': 'Amount', 'amount': 'Amount'
     }
     df = df.rename(columns=col_map)
-    if 'Date' not in df.columns:
-        d_cols = [c for c in df.columns if str(c).replace('-', '').replace('/', '').isdigit() and len(str(c).replace('-', '').replace('/', '')) == 8]
-        if len(d_cols) >= 10:
-            id_v = [c for c in ['Ticker', 'Name'] if c in df.columns] or [df.columns[0]]
-            if 'Ticker' not in df.columns: df = df.rename(columns={df.columns[0]: 'Ticker'})
-            df = df.melt(id_vars=id_v, value_vars=d_cols, var_name='Date', value_name='Close')
-    if 'Date' not in df.columns:
-        for c in df.columns:
-            s = str(df[c].dropna().iloc[0]).replace('-', '').replace('/', '')
-            if s.isdigit() and len(s) == 8 and s.startswith(('201', '202')):
-                df = df.rename(columns={c: 'Date'}); break
     for col in ['Open', 'High', 'Low', 'Close', 'Volume', 'MarketCap', 'Amount']:
-        if col in df.columns: df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='coerce')
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='coerce')
     for ohlc in ['Open', 'High', 'Low']:
         if ohlc not in df.columns: df[ohlc] = df['Close']
     if 'Volume' not in df.columns: df['Volume'] = 100000
     if 'Amount' not in df.columns: df['Amount'] = df['Close'] * df['Volume']
     if 'MarketCap' not in df.columns: df['MarketCap'] = 200_000_000_000
-    if 'Ticker' not in df.columns: df['Ticker'] = df.iloc[:, 0]
-    if 'Name' not in df.columns: df['Name'] = df['Ticker']
     df['Ticker'] = df['Ticker'].astype(str).str.strip().str.zfill(6)
     df['Date'] = df['Date'].astype(str).str.strip()
     return df.dropna(subset=['Date', 'Close'])
@@ -59,15 +47,12 @@ def prepare_indicators(df):
     d['MACD_Signal'] = d['MACD'].ewm(span=9, adjust=False).mean()
     d['Prev_MA5'], d['Prev_MA20'] = d['MA5'].shift(1), d['MA20'].shift(1)
     d['Dead_Cross'] = (d['Prev_MA5'] >= d['Prev_MA20']) & (d['MA5'] < d['MA20'])
-    
-    # 연속 유지 일수 및 시작일 계산용 보조 컬럼
     d['Is_Align'] = (d['MA20'] > d['MA60']) & (d['MA60'] > d['MA120'])
     d['Is_RSI50'] = d['RSI'] >= 50
     d['Is_MACD_Bull'] = d['MACD'] > d['MACD_Signal']
     return d
 
 def get_streak_info(d, idx, col_name):
-    """idx 시점 기준으로 col_name 조건이 언제부터 며칠 연속 유지되었는지 반환"""
     streak = 0
     start_date = d.loc[idx, 'Date']
     for k in range(idx, -1, -1):
@@ -90,7 +75,6 @@ def score_strategies(d):
         rsi_start, rsi_days = get_streak_info(d, i, 'Is_RSI50') if bool(row['Is_RSI50']) else ("", 0)
         macd_start, macd_days = get_streak_info(d, i, 'Is_MACD_Bull') if bool(row['Is_MACD_Bull']) else ("", 0)
 
-        # 1. 골든크로스
         if (row['Prev_MA5'] <= row['Prev_MA20']) and (row['MA5'] > row['MA20']):
             s = 40
             r = [f"5일/20일 골든크로스(40점) : {dt} 발생 (5일선 {int(row['MA5']):,}원 > 20일선 {int(row['MA20']):,}원 상향 돌파)"]
@@ -107,7 +91,6 @@ def score_strategies(d):
         else:
             gc_s.append(0); gc_r.append("")
 
-        # 2. 20일선 눌림목
         if align and (abs(row['Low'] - row['MA20']) / row['MA20'] <= 0.02) and (row['Close'] >= row['Open']) and (row['Close'] > row['MA20']):
             s = 45
             r = [f"정배열 20일선 눌림목 지지(45점) : {dt} 발생 ({align_start}부터 {align_days}일째 정배열 속 20일선 {int(row['MA20']):,}원 지지 반등)"]
@@ -124,7 +107,6 @@ def score_strategies(d):
         else:
             pb_s.append(0); pb_r.append("")
 
-        # 3. 60일 전고점 돌파
         if pd.notna(row['High_60D']) and row['Close'] > row['High_60D']:
             s = 45
             r = [f"60일 전고점 종가 돌파(45점) : {dt} 발생 (직전 60일 최고가 {int(row['High_60D']):,}원 상향 돌파)"]
@@ -184,3 +166,14 @@ def main():
             t_df = backtest_by_col(analyzed, s_col, 75)
             if not t_df.empty: t_df['종목명'] = st_name; results[key]['trades'].append(t_df)
 
+    final_output = {'기준일': str(filtered_df['Date'].max()), '대상종목수': int(filtered_df['Ticker'].nunique()), 'strategies': {}}
+    for key, (title, _, _) in strategies.items():
+        sigs = sorted(results[key]['signals'], key=lambda x: (x['점수'], x['시가총액(억)']), reverse=True)
+        if results[key]['trades']:
+            tt = pd.concat(results[key]['trades'], ignore_index=True).sort_values('매도일').reset_index(drop=True)
+            tt['누적자산'] = ((1 + (tt['최종수익률(%)'] / 100) * 0.10).cumprod() * 100).round(2)
+            tt['Drawdown(%)'] = (((tt['누적자산'] - tt['누적자산'].cummax()) / tt['누적자산'].cummax()) * 100).round(2)
+            win_rate = round((len(tt[tt['최종수익률(%)'] > 0]) / len(tt)) * 100, 2)
+            summary = {'평균승률(%)': win_rate, '건당평균수익률(%)': round(tt['최종수익률(%)'].mean(), 2), '포트폴리오_MDD(%)': round(tt['Drawdown(%)'].min(), 2), '최종누적자산': float(tt['누적자산'].iloc[-1])}
+            eq = tt[['매도일', '종목명', '청산사유', '최종수익률(%)', '누적자산', 'Drawdown(%)']].to_dict(orient='records')
+        else:
