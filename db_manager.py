@@ -2,11 +2,15 @@ import os
 import sqlite3
 import pandas as pd
 import streamlit as st
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from github import Github, GithubException
 
 DB_PATH = "data/journal.db"
 CSV_PATH = "data/trade_journal.csv"
+
+def get_kst_now():
+    kst = timezone(timedelta(hours=9))
+    return datetime.now(kst).strftime("%Y-%m-%d %H:%M")
 
 def sync_from_github():
     try:
@@ -14,7 +18,7 @@ def sync_from_github():
         repo_name = st.secrets["GITHUB_REPO"]
         g = Github(token)
         repo = g.get_repo(repo_name)
-        contents = repo.get_contents(CSV_PATH)
+        contents = repo.get_contents(CSV_PATH, ref="main")
         os.makedirs("data", exist_ok=True)
         with open(CSV_PATH, "wb") as f:
             f.write(contents.decoded_content)
@@ -30,13 +34,13 @@ def push_to_github(commit_msg="chore: update team trade journal"):
         with open(CSV_PATH, "r", encoding="utf-8-sig") as f:
             content = f.read()
         try:
-            contents = repo.get_contents(CSV_PATH)
-            repo.update_file(contents.path, commit_msg, content, contents.sha)
+            contents = repo.get_contents(CSV_PATH, ref="main")
+            repo.update_file(contents.path, commit_msg, content, contents.sha, branch="main")
         except GithubException:
-            repo.create_file(CSV_PATH, commit_msg, content)
+            repo.create_file(CSV_PATH, commit_msg, content, branch="main")
         return True
     except Exception as e:
-        st.warning(f"로컬 저장은 완료되었으나 GitHub 백업 중 오류가 발생했습니다: {e}")
+        st.error(f"GitHub 영구 저장 실패 (Secrets의 GITHUB_TOKEN과 GITHUB_REPO를 확인해 주세요): {e}")
         return False
 
 def init_db():
@@ -55,16 +59,19 @@ def init_db():
     conn.commit()
     c.execute("SELECT COUNT(*) FROM journal")
     if c.fetchone()[0] == 0 and os.path.exists(CSV_PATH):
-        df = pd.read_csv(CSV_PATH, dtype={'ticker': str})
-        if not df.empty:
-            df.to_sql('journal', conn, if_exists='replace', index=False)
+        try:
+            df = pd.read_csv(CSV_PATH, dtype={'ticker': str})
+            if not df.empty:
+                df.to_sql('journal', conn, if_exists='replace', index=False)
+        except Exception:
+            pass
     conn.close()
 
 def save_record(author, ticker, name, status, entry_price, yield_pct, memo):
     init_db()
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
-    now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+    now_str = get_kst_now()
     c.execute('''
         INSERT INTO journal (created_at, author, ticker, name, status, entry_price, yield_pct, memo)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
